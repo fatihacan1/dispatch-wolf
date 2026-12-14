@@ -52,6 +52,7 @@ export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = 
     voice: wolf.voiceState(),
     settings: settings(),
     pttGlobal: ptt.available,
+    build: (() => { try { return Math.round(fs.statSync(path.join(root, 'index.html')).mtimeMs); } catch { return 0; } })(),
     peers: wolf.peers.size,
   });
 

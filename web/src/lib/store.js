@@ -65,10 +65,18 @@ export function toast(text, kind = 'info') {
 export const fail = e => toast(e.message || String(e), 'error');
 
 // ---------- loading ----------
+let pageBuild = null, reloading = false;
+function reloadWhenFree() {
+  if (reloading) return; reloading = true;
+  const go = () => { if (state.call) return setTimeout(go, 3000); location.reload(); };
+  go();
+}
 export async function refresh() {
   try {
     const s = await api('/api/state');
     setState({ ...s, ready: true, error: null });
+    // Wolf was updated while this page stayed open (Dispatch keeps it loaded): load the new page, but never during a call.
+    if (s.build) { pageBuild ??= s.build; if (s.build !== pageBuild) reloadWhenFree(); }
     const v = state.view;
     if (v.conv && !s.convs.some(c => c.id === v.conv)) openHome();
   } catch (e) { setState({ error: e.message }); }

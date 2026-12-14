@@ -13,7 +13,11 @@ const dist = path.join(repo, 'web', 'dist');
 const dir = path.resolve(process.env.WOLF_DATA || path.join(repo, 'data'));
 const port = Number(process.env.WOLF_PORT || 3260);
 
-if (!fs.existsSync(path.join(dist, 'index.html')) || process.env.WOLF_BUILD) {
+// Build the page when it is missing or older than its sources (after a git pull).
+const newest = dir => fs.readdirSync(dir, { withFileTypes: true }).reduce((m, e) => Math.max(m, e.isDirectory() ? newest(path.join(dir, e.name)) : fs.statSync(path.join(dir, e.name)).mtimeMs), 0);
+const built = () => { try { return fs.statSync(path.join(dist, 'index.html')).mtimeMs; } catch { return 0; } };
+const sources = () => Math.max(newest(path.join(repo, 'web', 'src')), fs.statSync(path.join(repo, 'web', 'index.html')).mtimeMs, fs.statSync(path.join(repo, 'package.json')).mtimeMs);
+if (!built() || built() < sources() || process.env.WOLF_BUILD) {
   console.log('Building the Wolf page…');
   execSync('npm run build', { cwd: repo, stdio: 'inherit' });
 }
