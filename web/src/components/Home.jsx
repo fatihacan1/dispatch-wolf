@@ -37,7 +37,7 @@ export function Home() {
       <div className="home-body">
         <div className="home-main">
           {tab === 'pending' || tab === 'blocked'
-            ? <div className="people-list">{list.map(u => <PersonRow key={u.id} user={u} />)}{!list.length && <Empty title={tab === 'pending' ? 'No requests waiting' : 'Nobody blocked'}>{tab === 'pending' ? 'Requests you send or get show here until they are answered.' : 'People you block cannot reach you.'}</Empty>}</div>
+            ? (list.length ? <div className="people-list">{list.map(u => <PersonRow key={u.id} user={u} />)}</div> : <Empty title={tab === 'pending' ? 'No requests waiting' : 'Nobody blocked'}>{tab === 'pending' ? 'Requests you send or get show here until they are answered.' : 'People you block cannot reach you.'}</Empty>)
             : list.length
               ? <div className="windows">{list.map(u => <Window key={u.id} user={u} call={inCall(u.id)} />)}</div>
               : <Empty title={tab === 'online' ? 'Nobody is on right now' : 'No friends yet'}>{tab === 'online' ? 'Friends show up here while their Wolf is running.' : 'Send your friend code to someone, or paste theirs on the right.'}</Empty>}
