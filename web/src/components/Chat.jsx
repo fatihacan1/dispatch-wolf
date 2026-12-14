@@ -174,6 +174,7 @@ function Intro({ conv, channel, title }) {
   const general = channel.id === conv.id;
   return (
     <div className="intro">
+      {general && <img className="intro-art" src="/art/pair.webp" alt="" />}
       {conv.kind === 'dm' ? <Avatar id={conv.other} size={84} /> : <GroupAvatar conv={conv} size={84} />}
       <h2 className="display">{general ? title : `#${channel.name}`}</h2>
       <p>{general ? (conv.kind === 'dm' ? `This is the start of your chat with ${title}. It lives on your two computers and nowhere else.` : `The start of ${title}. Every member keeps a copy; anyone online passes messages on.`) : `The start of #${channel.name}.`}</p>

@@ -103,6 +103,7 @@ export function Welcome() {
   return (
     <div className="welcome">
       <form className="welcome-card" onSubmit={go}>
+        <img className="welcome-art" src="/art/howl.webp" alt="" />
         <Wordmark big />
         <p className="welcome-lead">Chats and calls with your friends, straight between your computers. No account, no server.</p>
         <button type="button" className="welcome-photo" onClick={() => input.current.click()} disabled={busy} aria-label="Choose a profile photo">

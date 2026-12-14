@@ -37,7 +37,7 @@ export function Home() {
       <div className="home-body">
         <div className="home-main">
           {tab === 'pending' || tab === 'blocked'
-            ? (list.length ? <div className="people-list"><h2 className="list-label">{tab === 'pending' ? 'Pending' : 'Blocked'} <span>{list.length}</span></h2>{list.map(u => <PersonRow key={u.id} user={u} />)}</div> : <Empty title={tab === 'pending' ? 'No requests waiting' : 'Nobody blocked'}>{tab === 'pending' ? 'Requests you send or get show here until they are answered.' : 'People you block cannot reach you.'}</Empty>)
+            ? (list.length ? <div className="people-list"><h2 className="list-label">{tab === 'pending' ? 'Pending' : 'Blocked'} <span>{list.length}</span></h2>{list.map(u => <PersonRow key={u.id} user={u} />)}</div> : <Empty art={<img className="empty-art" src={tab === 'pending' ? '/art/howl.webp' : '/art/asleep.webp'} alt="" />} title={tab === 'pending' ? 'No requests waiting' : 'Nobody blocked'}>{tab === 'pending' ? 'Requests you send or get show here until they are answered.' : 'People you block cannot reach you.'}</Empty>)
             : list.length
               ? <div className="friends">
                   <h2 className="list-label">{tab === 'online' ? 'Online' : 'All friends'} <span>{list.length}</span></h2>
