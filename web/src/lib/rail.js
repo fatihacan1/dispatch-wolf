@@ -14,6 +14,8 @@ export function startRail() {
     const unread = s.convs.reduce((n, c) => n + c.channels.reduce((m, ch) => m + ch.unread, 0), 0);
     const status = {
       live: !!call,
+      // My own state, for Dispatch's tray icon: talking, muted, deafened.
+      me: call ? { speaking: !!call.speaking?.[s.me.id] && !!call.mic, muted: !call.mic, deafened: !!call.deaf } : null,
       title: call ? convTitle(convById(call.conv)) : '',
       people,
       speaking: people.filter(p => p.speaking).map(p => p.id),
