@@ -161,6 +161,26 @@ function VoiceSettings() {
   const [devices, setDevices] = useState([]);
   const [level, setLevel] = useState(0);
   const [testing, setTesting] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    const md = navigator.mediaDevices;
+    if (!md) { setBlocked(true); return; }
+    let alive = true;
+    const read = () => md.enumerateDevices().then(d => alive && setDevices(d)).catch(() => {});
+    // Browsers hide device names (and most devices) until the page may use them: ask once, then stop at once.
+    const unlock = async () => {
+      const d = await md.enumerateDevices().catch(() => []);
+      if (d.some(x => x.label)) return read();
+      for (const c of [{ audio: true }, { video: true }]) {
+        try { (await md.getUserMedia(c)).getTracks().forEach(t => t.stop()); }
+        catch (e) { if (c.audio && alive) setBlocked(true); }
+      }
+      read();
+    };
+    unlock();
+    md.addEventListener('devicechange', read);
+    return () => { alive = false; md.removeEventListener('devicechange', read); };
+  }, []);
   useEffect(() => { navigator.mediaDevices?.enumerateDevices().then(setDevices).catch(() => {}); }, [testing]);
   useEffect(() => {
     if (!testing) return;
@@ -173,11 +193,13 @@ function VoiceSettings() {
     }).catch(e => { fail(e); setTesting(false); });
     return () => { cancelAnimationFrame(raf); stream?.getTracks().forEach(t => t.stop()); ctx?.close(); };
   }, [testing, s.mic, s.noise, s.echo]);
-  const list = kind => devices.filter(d => d.kind === kind);
+  // Chromium on Windows adds "default" and "communications" entries that only point at a real device; show which one.
+  const list = kind => devices.filter(d => d.kind === kind && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+  const defaultName = kind => devices.find(d => d.kind === kind && d.deviceId === 'default')?.label.replace(/^Default\s*-\s*/i, '');
   const select = (label, kind, key, after) => (
     <label className="field"><span>{label}</span>
       <select value={s[key] || ''} onChange={async e => { await save({ [key]: e.target.value }); after?.(e.target.value); }}>
-        <option value="">Default</option>
+        <option value="">{defaultName(kind) ? `System default (${defaultName(kind)})` : 'System default'}</option>
         {list(kind).map(d => <option key={d.deviceId} value={d.deviceId}>{d.label || 'Device'}</option>)}
       </select>
     </label>
@@ -197,7 +219,9 @@ function VoiceSettings() {
       <Toggle label="Noise suppression" hint="Cuts keyboard and fan noise." on={s.noise !== false} set={v => save({ noise: v }).then(() => restartMic().catch(() => {}))} />
       <Toggle label="Echo cancellation" hint="Keep on unless you use headphones and want full sound." on={s.echo !== false} set={v => save({ echo: v }).then(() => restartMic().catch(() => {}))} />
       <Toggle label="Automatic gain" hint="Evens out loud and quiet speech." on={s.agc !== false} set={v => save({ agc: v }).then(() => restartMic().catch(() => {}))} />
-      {devices.length > 0 && !devices.some(d => d.label) && <p className="fine">Device names show after you allow the microphone once (test it above).</p>}
+      {blocked
+        ? <p className="fine">Wolf may not use your microphone here, so only the system default shows. Allow the microphone for this page, or open Wolf in your browser at {location.origin}.</p>
+        : devices.length > 0 && !devices.some(d => d.label) && <p className="fine">Device names show after you allow the microphone once (test it above).</p>}
     </div>
   );
 }
