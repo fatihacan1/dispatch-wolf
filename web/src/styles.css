@@ -386,9 +386,11 @@ a { color: #9cc0ff; text-decoration: none; } a:hover { text-decoration: underlin
 
 /* ---------- overlays ---------- */
 .modal-scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(5, 5, 6, .66); animation: fade .16s; padding: 20px; }
-.modal-scrim.is-closing { animation: fade .16s reverse forwards; }
+.modal-scrim.is-closing { animation: fade-out .18s var(--ease-out) forwards; pointer-events: none; }
+@keyframes fade-out { to { opacity: 0; } }
 .modal { max-width: 100%; max-height: calc(100vh - 40px); display: flex; flex-direction: column; border-radius: var(--r-xl); background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong), 0 30px 80px rgba(0, 0, 0, .55); animation: modal .26s var(--ease-out); overflow: hidden; }
-.modal-scrim.is-closing .modal { animation: modal .16s reverse forwards; }
+.modal-scrim.is-closing .modal { animation: modal-out .18s var(--ease-out) forwards; }
+@keyframes modal-out { to { opacity: 0; transform: translateY(6px) scale(.97); } }
 @keyframes modal { from { opacity: 0; transform: translateY(10px) scale(.97); } }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 14px 8px 22px; }
 .modal-head h2 { margin: 0; font-family: var(--display); font-style: italic; font-weight: 400; font-size: 30px; line-height: 1; }
@@ -423,6 +425,8 @@ em-emoji-picker { --rgb-background: 31, 33, 38; --rgb-input: 26, 28, 32; --rgb-c
 .toast { padding: 10px 16px; border-radius: 999px; background: var(--overlay); box-shadow: 0 0 0 1px var(--line-strong), 0 12px 30px rgba(0, 0, 0, .5); font-weight: 500; font-size: 13px; animation: rise .25s var(--ease-out); max-width: 520px; }
 .toast.is-error { box-shadow: 0 0 0 1px #6b2a2c, 0 12px 30px rgba(0, 0, 0, .5); }
 .lightbox { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(5, 5, 6, .9); animation: fade .18s; padding: 40px 40px 80px; }
+.lightbox.is-closing { animation: fade-out .18s var(--ease-out) forwards; pointer-events: none; }
+.lightbox.is-closing img { animation: modal-out .18s var(--ease-out) forwards; }
 .lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--r); animation: modal .28s var(--ease-out); }
 .lightbox-bar { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 16px; border-radius: 999px; background: var(--overlay); box-shadow: 0 0 0 1px var(--line-strong); }
 .lightbox-bar span { margin-right: 8px; color: var(--text-2); font-size: 13px; max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

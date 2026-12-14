@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Search, Phone, PhoneOff, Camera, Download, X, Copy, Mic } from 'lucide-react';
 import { useStore, setState, getState, fail, refresh, openConv, convTitle, toast } from '../lib/store.js';
 import { post, upload, squareAvatar, fileUrl } from '../lib/api.js';
-import { Avatar, GroupAvatar, IconButton, Modal } from './ui.jsx';
+import { Avatar, GroupAvatar, IconButton, Modal, useExitFade } from './ui.jsx';
 import { join, stopRinging, restartMic, setOutput } from '../lib/rtc.js';
 
 export function PeoplePicker({ title, exclude = [], confirm, onDone, onClose, children, min = 1 }) {
@@ -49,9 +49,14 @@ export function NewGroup({ onClose }) {
 export function Lightbox() {
   const f = useStore(s => s.lightbox);
   useEffect(() => { if (!f) return; const k = e => e.key === 'Escape' && setState({ lightbox: null }); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [f]);
-  if (!f) return null;
+  return f ? <LightboxView f={f} /> : null;
+}
+
+function LightboxView({ f }) {
+  const ref = useRef(null);
+  useExitFade(ref);
   return (
-    <div className="lightbox" onClick={() => setState({ lightbox: null })}>
+    <div ref={ref} className="lightbox" onClick={() => setState({ lightbox: null })}>
       <img src={fileUrl(f.hash)} alt={f.name} width={f.w} height={f.h} onClick={e => e.stopPropagation()} />
       <div className="lightbox-bar" onClick={e => e.stopPropagation()}>
         <span>{f.name}</span>

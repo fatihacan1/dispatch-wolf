@@ -44,12 +44,25 @@ export function IconButton({ icon: Icon, label, onClick, active, danger, size = 
   );
 }
 
+// However a layer goes away (close button, Escape, Cancel, Save), a copy of it fades out in its place.
+export function useExitFade(ref) {
+  useLayoutEffect(() => () => {
+    const node = ref.current;
+    if (!node?.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const ghost = node.cloneNode(true);
+    ghost.classList.add('is-closing'); ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true;
+    document.body.appendChild(ghost);
+    setTimeout(() => ghost.remove(), 220);
+  }, []);
+}
+
 export function Modal({ title, onClose, children, width = 440, className = '' }) {
-  const [closing, setClosing] = useState(false);
-  const close = () => { setClosing(true); setTimeout(onClose, 160); };
+  const ref = useRef(null);
+  const close = () => onClose();
   useEffect(() => { const k = e => e.key === 'Escape' && close(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); });
+  useExitFade(ref);
   return createPortal(
-    <div className={`modal-scrim ${closing ? 'is-closing' : ''}`} onMouseDown={e => e.target === e.currentTarget && close()}>
+    <div ref={ref} className="modal-scrim" onMouseDown={e => e.target === e.currentTarget && close()}>
       <div className={`modal ${className}`} style={{ width }} role="dialog" aria-label={title}>
         {title && <header className="modal-head"><h2>{title}</h2><IconButton icon={X} label="Close" onClick={close} /></header>}
         {typeof children === 'function' ? children(close) : children}
