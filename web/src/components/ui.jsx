@@ -121,7 +121,7 @@ export function MenuHost() {
   return createPortal(
     <div ref={ref} className="menu" style={{ left: pos?.x ?? menu.x, top: pos?.y ?? menu.y, visibility: pos ? 'visible' : 'hidden' }} onMouseDown={e => e.stopPropagation()}>
       {menu.items.map((it, i) => it === '-' ? <hr key={i} /> : (
-        <button key={i} className={`menu-item ${it.danger ? 'is-danger' : ''}`} disabled={it.disabled} onClick={() => { setMenu(null); it.onClick?.(); }}>
+        <button key={i} role="menuitem" className={`menu-item ${it.danger ? 'is-danger' : ''}`} disabled={it.disabled} onClick={() => { setMenu(null); it.onClick?.(); }}>
           {it.icon && <it.icon size={16} strokeWidth={1.75} />}<span>{it.label}</span>{it.hint && <kbd>{it.hint}</kbd>}
         </button>
       ))}

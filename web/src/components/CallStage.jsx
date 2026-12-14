@@ -47,11 +47,11 @@ export function CallStage({ conv }) {
   };
 
   return (
-    <section className="stage" style={{ height }}>
+    <section className={`stage ${focused ? 'is-focus' : ''}`} style={{ height: focused ? Math.max(height, Math.round(innerHeight * .62)) : height }}>
       <div className={`tiles ${focused ? 'has-focus' : ''} n-${Math.min(tiles.length, 9)}`}>
         {focused && <Tile t={focused} big onClick={() => setFocus(focused.key === focus ? '' : focused.key)} />}
         <div className="tile-strip">
-          {tiles.filter(t => t !== focused).map(t => <Tile key={t.key} t={t} onClick={() => setFocus(t.key)} />)}
+          {tiles.filter(t => t !== focused).map(t => <Tile key={t.key} t={t} onClick={() => t.stream ? setFocus(t.key) : null} />)}
         </div>
         {alone && <div className="stage-alone"><span className="display">{conv.kind === 'dm' ? `Calling ${userById(conv.other).name}…` : 'Waiting for the others…'}</span></div>}
       </div>

@@ -27,7 +27,7 @@ export function Chat({ convId, channelId }) {
   const channel = conv.channels.find(c => c.id === channelId) || conv.channels[0];
   const other = conv.kind === 'dm' ? conv.other : null;
   const togglePanel = () => { setPanel(p => { localStorage.setItem('wolf.panel', p ? '0' : '1'); return !p; }); };
-  const startCall = async video => { try { await join(conv.id); if (video) await toggleCamera(); } catch (e) { fail(e); } };
+  const startCall = video => callConv(conv.id, video);
   const editLast = () => { const mine = getState().pages[channelId]?.messages.filter(m => m.author === getState().me.id && !m.deleted).at(-1); if (mine) setEditing(mine.id); };
 
   return (
@@ -58,7 +58,7 @@ export function Chat({ convId, channelId }) {
             placeholder={channel.id === conv.id ? (conv.kind === 'dm' ? `Message ${title}` : `Message ${title}`) : `Message #${channel.name}`} />
         </div>
         <aside className={`side-panel ${panel ? 'is-open' : ''}`} aria-hidden={!panel}>
-          {conv.kind === 'dm' ? <Profile id={other} /> : <Members conv={conv} onAdd={() => setAdding(true)} />}
+          {conv.kind === 'dm' ? <Profile id={other} conv={conv.id} /> : <Members conv={conv} onAdd={() => setAdding(true)} />}
         </aside>
       </div>
       {drop && <div className="drop-zone" onDragOver={e => e.preventDefault()} onDragLeave={e => { if (e.currentTarget === e.target) setDrop(false); }}
@@ -141,6 +141,20 @@ function groupMenu(e, conv) {
   ]);
 }
 
+export async function callConv(id, video) {
+  try { openConv(id); await join(id); if (video) await toggleCamera(); } catch (e) { fail(e); }
+}
+function CallButtons({ conv }) {
+  const live = useStore(s => s.call?.conv === conv);
+  if (live) return null;
+  return (
+    <div className="call-buttons">
+      <button className="btn ghost" onClick={() => callConv(conv)}><Phone size={16} />Call</button>
+      <button className="btn ghost" onClick={() => callConv(conv, true)}><Video size={16} />Video</button>
+    </div>
+  );
+}
+
 function Intro({ conv, channel, title }) {
   const general = channel.id === conv.id;
   return (
@@ -148,11 +162,12 @@ function Intro({ conv, channel, title }) {
       {conv.kind === 'dm' ? <Avatar id={conv.other} size={84} /> : <GroupAvatar conv={conv} size={84} />}
       <h2 className="display">{general ? title : `#${channel.name}`}</h2>
       <p>{general ? (conv.kind === 'dm' ? `This is the start of your chat with ${title}. It lives on your two computers and nowhere else.` : `The start of ${title}. Every member keeps a copy; anyone online passes messages on.`) : `The start of #${channel.name}.`}</p>
+      {general && <CallButtons conv={conv.id} />}
     </div>
   );
 }
 
-function Profile({ id }) {
+function Profile({ id, conv }) {
   const u = useStore(() => userById(id));
   const groups = useStore(s => s.convs.filter(c => c.kind === 'group' && c.members.includes(id)));
   return (
@@ -160,6 +175,7 @@ function Profile({ id }) {
       <Avatar id={id} size={120} status />
       <h2 className="display">{u.name}</h2>
       <p className="profile-status">{u.online ? statusLabel(u.status) : `Offline · last here ${ago(u.seen)}`}</p>
+      <CallButtons conv={conv} />
       {u.about && <p className="profile-about">{u.about}</p>}
       {groups.length > 0 && <div className="profile-groups"><h4>Groups together</h4>{groups.map(g => <button key={g.id} className="mini-row" onClick={() => openConv(g.id)}><GroupAvatar conv={g} size={24} /><span>{convTitle(g)}</span></button>)}</div>}
     </div>

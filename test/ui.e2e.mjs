@@ -8,7 +8,7 @@ const A_URL = process.env.A_URL || 'http://127.0.0.1:3271', B_URL = process.env.
 const shots = process.argv[2] || 'test-results';
 fs.mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--auto-select-desktop-capture-source=Entire screen', '--autoplay-policy=no-user-gesture-required'] });
-const mk = async url => { const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['microphone', 'camera', 'clipboard-read', 'clipboard-write'] }); const p = await ctx.newPage(); p.on('pageerror', e => console.log('PAGE ERROR', url, e.message)); await p.goto(url); return p; };
+const mk = async url => { const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['microphone', 'camera', 'clipboard-read', 'clipboard-write'] }); const p = await ctx.newPage(); p.on('pageerror', e => console.log('PAGE ERROR', url, e.message)); p.on('console', m => m.text().startsWith('rtc') && console.log('CONSOLE', url.slice(-4), m.text())); await p.goto(url); return p; };
 const A = await mk(A_URL), B = await mk(B_URL);
 const shot = (p, name) => p.screenshot({ path: path.join(shots, name + '.png') });
 const step = async (name, fn) => { const t = Date.now(); try { await fn(); console.log('ok  ', name, `${Date.now() - t}ms`); } catch (e) { console.log('FAIL', name, e.message.split('\n')[0]); await shot(A, 'fail-a-' + name.replace(/\W+/g, '-')); await shot(B, 'fail-b-' + name.replace(/\W+/g, '-')); throw e; } };
@@ -120,12 +120,22 @@ await step('call: ring, accept, audio, camera', async () => {
   await A.getByRole('button', { name: 'Turn camera on' }).click();
   await B.waitForFunction(() => [...document.querySelectorAll('.tile video')].some(v => v.videoWidth > 0), null, { timeout: 20000 });
   await shot(B, '08-call-camera');
+  // Focus the camera: it fills a taller stage, the others float in its corner.
+  await B.locator('.tile.has-video').first().click();
+  await B.locator('.tiles.has-focus').waitFor();
+  await B.waitForTimeout(400);
+  await shot(B, '08b-call-focus');
+  await B.locator('.tile.is-big').click();
+  // Call buttons in the chat itself and on right click.
+  await A.locator('.side-row.chat', { hasText: 'Bora' }).click({ button: 'right' });
+  await A.getByRole('menuitem', { name: /Leave call|Call/ }).first().waitFor();
+  await A.keyboard.press('Escape');
   await shot(A, '09-call-a');
 });
 
 await step('screen share', async () => {
   await B.getByRole('button', { name: 'Share screen' }).click();
-  await B.getByRole('button', { name: '1080p · 30 fps' }).first().click();
+  await B.getByRole('menuitem', { name: '1080p · 30 fps' }).first().click();
   await A.locator('.tile.is-screen').waitFor({ timeout: 20000 });
   await A.waitForFunction(() => [...document.querySelectorAll('.tile.is-screen video')].some(v => v.videoWidth > 0), null, { timeout: 20000 });
   await shot(A, '10-screen-share');

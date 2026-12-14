@@ -26,13 +26,13 @@ export async function join(conv) {
   try { call.local.mic = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(s) }); }
   catch (e) { call.mic = false; toast(`No microphone: ${e.message}. You joined listening only.`, 'error'); }
   if (!call || call.conv !== conv) { call?.local.mic?.getTracks().forEach(t => t.stop()); return; }
-  if (call.local.mic) { applyMic(); watchLevel(getState().me.id, call.local.mic); }
+  if (call.local.mic) { applyMic(); watchLevel(getState().me.id, call.local.mic); for (const p of call.peers.values()) if (!p.senders.mic) attach(p, 'mic', call.local.mic); }
   syncPtt();
   sendState(); sounds.join(); sync(); publish();
 }
 export function leave(silent) {
   if (!call) return;
-  const c = call; call = null;
+  const c = call; call = null; queues.clear();
   for (const p of c.peers.values()) closePeer(p);
   for (const s of Object.values(c.local)) s?.getTracks().forEach(t => t.stop());
   for (const m of meters.values()) m.src.disconnect(); meters.clear();
@@ -148,7 +148,7 @@ function sync() {
   publish();
 }
 
-function makePeer(id) {
+function makePeer(id, retries = 0) {
   const s = getState().settings;
   const pc = new RTCPeerConnection({ iceServers: [...ICE_DEFAULT, ...(s.ice || [])] });
   const p = { id, pc, polite: getState().me.id > id, makingOffer: false, ignoreOffer: false, kinds: {}, streams: {}, senders: {}, audio: new Map(), state: 'connecting' };
@@ -163,6 +163,16 @@ function makePeer(id) {
     if (pc.connectionState === 'failed') pc.restartIce();
     publish();
   };
+  // Not through after 10 s (one side sometimes never gathers a path): the impolite side rebuilds the
+  // connection at both ends, up to three times; after that the paths of the last one keep being retried.
+  setTimeout(() => {
+    if (!call || call.peers.get(id) !== p || pc.connectionState === 'connected') return;
+    if (retries >= 3) { pc.restartIce(); return; }
+    if (p.polite) return;
+    closePeer(p); call.peers.delete(id);
+    signal(id, { reset: true });
+    makePeer(id, retries + 1); publish();
+  }, 10000);
   pc.ontrack = e => {
     const stream = e.streams[0]; if (!stream) return;
     const kind = p.kinds[stream.id] || (e.track.kind === 'audio' ? 'mic' : 'cam');
@@ -221,8 +231,17 @@ function playAudio(p, stream, kind) {
 }
 function applyDeaf() { for (const p of call?.peers.values() || []) for (const a of p.audio.values()) a.muted = call.deaf; }
 
-async function onSignal({ conv, from, data }) {
+// Signals from one person are handled strictly in order: a candidate must never be added before the offer it belongs to.
+const queues = new Map();
+function onSignal(m) {
+  if (!call || call.conv !== m.conv) return;
+  const q = (queues.get(m.from) || Promise.resolve()).then(() => handleSignal(m));
+  queues.set(m.from, q);
+}
+async function handleSignal({ conv, from, data }) {
   if (!call || call.conv !== conv) return;
+  // The other side gave up on a connection that never came through: start over with a fresh one.
+  if (data.reset) { const old = call.peers.get(from); if (old) { closePeer(old); call.peers.delete(from); } makePeer(from); publish(); return; }
   const p = call.peers.get(from) || makePeer(from);
   try {
     if (data.kinds) { p.kinds = { ...p.kinds, ...data.kinds }; for (const [sid, kind] of Object.entries(data.kinds)) for (const [k, st] of Object.entries(p.streams)) if (st.id === sid && k !== kind) { p.streams[kind] = st; delete p.streams[k]; } publish(); }

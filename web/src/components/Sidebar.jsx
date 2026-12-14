@@ -1,8 +1,9 @@
 import { Wordmark } from './ui.jsx';
 import React, { useMemo, useState } from 'react';
-import { Users, Plus, Mic, MicOff, Headphones, HeadphoneOff, Settings, PhoneOff, Search, Signal, MonitorUp, Video } from 'lucide-react';
-import { useStore, openHome, openConv, convTitle, userById, getState } from '../lib/store.js';
-import { Avatar, GroupAvatar, IconButton } from './ui.jsx';
+import { Users, Plus, Mic, MicOff, Headphones, HeadphoneOff, Settings, PhoneOff, Search, Signal, MonitorUp, Video, Phone, Check } from 'lucide-react';
+import { callConv } from './Chat.jsx';
+import { useStore, openHome, openConv, convTitle, userById, getState, markRead } from '../lib/store.js';
+import { Avatar, GroupAvatar, IconButton, openMenu } from './ui.jsx';
 import { leave, toggleMute, toggleDeaf, pttName } from '../lib/rtc.js';
 import { useTick } from './hooks.js';
 import { duration, plain } from '../lib/format.jsx';
@@ -40,6 +41,16 @@ export function Sidebar({ onNewGroup, onSettings }) {
   );
 }
 
+function chatMenu(e, conv, unread) {
+  const live = getState().call?.conv === conv.id;
+  openMenu(e, [
+    live ? { label: 'Leave call', icon: PhoneOff, danger: true, onClick: () => leave() } : { label: 'Call', icon: Phone, onClick: () => callConv(conv.id) },
+    !live && { label: 'Video call', icon: Video, onClick: () => callConv(conv.id, true) },
+    '-',
+    { label: 'Mark as read', icon: Check, disabled: !unread, onClick: () => conv.channels.forEach(c => markRead(c.id)) },
+  ].filter(Boolean));
+}
+
 function ChatRow({ conv, current }) {
   const me = useStore(s => s.me.id);
   const title = useStore(() => convTitle(conv));
@@ -49,7 +60,7 @@ function ChatRow({ conv, current }) {
   const lastAuthor = useStore(() => conv.last && conv.kind === 'group' ? (conv.last.author === me ? 'You' : userById(conv.last.author).name) : null);
   const line = conv.last ? (plain(conv.last.body) || (conv.last.files ? `Sent ${conv.last.files > 1 ? conv.last.files + ' files' : 'a file'}` : '')) : conv.kind === 'group' ? `${conv.members.length} members` : 'Say hi';
   return (
-    <button className={`side-row chat ${current ? 'is-current' : ''} ${unread ? 'is-unread' : ''}`} onClick={() => openConv(conv.id)}>
+    <button className={`side-row chat ${current ? 'is-current' : ''} ${unread ? 'is-unread' : ''}`} onClick={() => openConv(conv.id)} onContextMenu={e => chatMenu(e, conv, unread)}>
       {conv.kind === 'dm' ? <Avatar id={conv.other} size={34} status /> : <GroupAvatar conv={conv} size={34} />}
       <span className="chat-text">
         <span className="chat-name">{title}</span>
