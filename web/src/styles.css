@@ -128,7 +128,7 @@ a { color: #9cc0ff; text-decoration: none; } a:hover { text-decoration: underlin
 .home { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .home-head { position: relative; isolation: isolate; display: flex; align-items: flex-end; gap: 28px; min-height: 136px; padding: 26px 32px 0; border-bottom: 1px solid var(--line); overflow: hidden; }
 /* A lone wolf on a ridge above a far ember: sits behind the header, fading out toward the title. */
-.home-head::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: url(/art/night.webp) right 30% / cover no-repeat; -webkit-mask-image: linear-gradient(90deg, transparent 18%, #000 62%); mask-image: linear-gradient(90deg, transparent 18%, #000 62%); opacity: .9; }
+.home-head::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: url(/art/night.webp) right 54% / cover no-repeat; -webkit-mask-image: linear-gradient(90deg, transparent 18%, #000 62%); mask-image: linear-gradient(90deg, transparent 18%, #000 62%); opacity: .9; }
 .empty-art { width: 150px; height: auto; margin-bottom: 6px; opacity: .78; user-select: none; -webkit-user-drag: none; }
 .home-head h1 { font-size: 40px; line-height: 1; margin: 0 0 14px; }
 .tabs { display: flex; gap: 4px; }
