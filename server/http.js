@@ -113,6 +113,11 @@ export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = 
     for (const k of ['mic', 'speaker', 'camera']) if (typeof b[k] === 'string') s[k] = b[k];
     for (const k of ['noise', 'echo', 'agc', 'ptt']) if (typeof b[k] === 'boolean') s[k] = b[k];
     if (typeof b.pttKey === 'string' && b.pttKey.length < 40) s.pttKey = b.pttKey;
+    if (b.keys && typeof b.keys === 'object') {
+      const keys = { ...(s.keys || {}) };
+      for (const [k, v] of Object.entries(b.keys)) if (/^[a-z]{2,12}$/.test(k)) { if (v === null) delete keys[k]; else if (typeof v === 'string' && v.length <= 40) keys[k] = v; }
+      s.keys = keys;
+    }
     if (Number.isFinite(b.pttDelay)) s.pttDelay = Math.max(0, Math.min(1000, Math.round(b.pttDelay)));
     if (Number.isFinite(b.volume)) s.volume = Math.max(0, Math.min(2, b.volume));
     wolf.db.kv('settings', s);

@@ -55,13 +55,19 @@ const byName = (a, b) => a.name.localeCompare(b.name);
 // One friend per row: face, name, what they are doing; message and call on the right.
 function FriendRow({ user, call }) {
   const conv = useStore(() => call ? convById(call) : null);
-  const status = user.online ? (call ? `In a call${conv?.kind === 'group' && conv.name ? ` · ${conv.name}` : ''}` : statusLabel(user.status)) : `Last here ${ago(user.seen)}`;
+  const withMe = useStore(s => !!call && s.call?.conv === call);
+  // Like Discord: a call between two people is theirs. A friend's call shows only when it is with me or in a group I am in.
+  const live = !!conv && (conv.kind === 'group' || conv.kind === 'dm');
+  const status = !user.online ? `Last here ${ago(user.seen)}`
+    : !live ? statusLabel(user.status)
+    : conv.kind === 'group' ? `In a call · ${conv.name || 'group'}`
+    : withMe ? 'In a call with you' : 'Calling you';
   return (
     <div className={`friend ${user.online ? '' : 'is-away'}`} onClick={() => openDm(user.id).catch(fail)} onContextMenu={e => personMenu(e, user)} role="button" aria-label={`Message ${user.name}`} tabIndex={0} onKeyDown={e => e.key === 'Enter' && openDm(user.id).catch(fail)}>
       <Avatar id={user.id} size={40} status />
       <div className="friend-text">
         <strong>{user.name}</strong>
-        <span><em className={call ? 'is-live' : ''}>{status}</em>{user.about && <> · {user.about}</>}</span>
+        <span><em className={live ? 'is-live' : ''}>{status}</em>{user.about && <> · {user.about}</>}</span>
       </div>
       <div className="friend-actions" onClick={e => e.stopPropagation()}>
         <IconButton icon={MessageCircle} label="Message" onClick={() => openDm(user.id).catch(fail)} />

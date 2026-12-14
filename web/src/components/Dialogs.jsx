@@ -4,7 +4,7 @@ import { Check, Search, Phone, PhoneOff, Camera, Download, X, Copy, Mic } from '
 import { useStore, setState, getState, fail, refresh, openConv, convTitle, toast, userById } from '../lib/store.js';
 import { post, upload, squareAvatar, fileUrl } from '../lib/api.js';
 import { Avatar, GroupAvatar, IconButton, Modal, useExitFade } from './ui.jsx';
-import { SHORTCUTS } from '../lib/keys.js';
+import { SHORTCUTS, comboOf, comboFromEvent, comboKeys, pauseKeys } from '../lib/keys.js';
 import { join, stopRinging, restartMic, setOutput, syncPtt, pttName, mouseCode, setRecording } from '../lib/rtc.js';
 
 export function PeoplePicker({ title, exclude = [], confirm, onDone, onClose, children, min = 1 }) {
@@ -280,14 +280,49 @@ function PushToTalk() {
 }
 
 function KeySettings() {
-  const ptt = useStore(s => s.settings.ptt && s.settings.pttKey);
+  const s = useStore(st => st.settings);
+  const ptt = s.ptt && s.pttKey;
+  const [rec, setRec] = useState(null);
+  const set = (id, combo) => {
+    const def = SHORTCUTS.find(x => x[0] === id)[2];
+    const keys = { [id]: combo === def ? null : combo };
+    // One combo does one thing: the action that had it loses it.
+    if (combo) for (const [other] of SHORTCUTS) if (other !== id && comboOf(other) === combo) { keys[other] = ''; toast(`${SHORTCUTS.find(x => x[0] === other)[1]} has no shortcut now.`); }
+    return save({ keys });
+  };
+  useEffect(() => {
+    if (!rec) return;
+    pauseKeys(true);
+    const key = e => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return setRec(null);
+      if ((e.code === 'Backspace' || e.code === 'Delete') && !e.ctrlKey && !e.altKey && !e.metaKey) { set(rec, ''); return setRec(null); }
+      const combo = comboFromEvent(e); if (!combo) return;
+      set(rec, combo); setRec(null);
+    };
+    window.addEventListener('keydown', key, true);
+    return () => { pauseKeys(false); window.removeEventListener('keydown', key, true); };
+  }, [rec]);
   return (
     <div className="settings-sec">
       <h3>Keyboard</h3>
-      <p className="modal-text">These work while Wolf is in front.{ptt ? ` Push to talk (${pttName(ptt)}) works everywhere.` : ' For a key that works in other apps too, turn on push to talk in Voice and video.'}</p>
-      <dl className="keys">
-        {SHORTCUTS.map(([what, keys]) => <div key={what} className="keys-row"><dt>{what}</dt><dd>{keys.map(k => <kbd key={k}>{k}</kbd>)}</dd></div>)}
-      </dl>
+      <p className="modal-text">Click a shortcut, then press the keys you want. Backspace removes it, Escape cancels. These work while Wolf is in front.{ptt ? ` Push to talk (${pttName(ptt)}) works everywhere.` : ' For a key that works in other apps too, turn on push to talk in Voice and video.'}</p>
+      <div className="keys">
+        {SHORTCUTS.map(([id, what, def]) => {
+          const combo = comboOf(id), changed = combo !== def;
+          return (
+            <div key={id} className="keys-row">
+              <span>{what}</span>
+              <span className="keys-set">
+                {changed && <button className="keys-reset" onClick={() => set(id, def)}>Reset</button>}
+                <button className={`keys-btn ${rec === id ? 'is-rec' : ''}`} onClick={() => setRec(r => r === id ? null : id)} aria-label={`Change shortcut for ${what}`}>
+                  {rec === id ? <em>Press keys…</em> : combo ? comboKeys(combo).map((k, i) => <kbd key={i}>{k}</kbd>) : <em>Not set</em>}
+                </button>
+              </span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
