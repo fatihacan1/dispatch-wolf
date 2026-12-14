@@ -119,7 +119,7 @@ export const onSocket = fn => { handlers.add(fn); return () => handlers.delete(f
 
 export function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { setState({ socket: 'up' }); refresh(); };
+  ws.onopen = () => { setState({ socket: 'up' }); refresh(); for (const h of handlers) h({ t: 'open' }); };
   ws.onclose = () => { setState({ socket: 'down' }); setTimeout(connect, 1500); };
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);

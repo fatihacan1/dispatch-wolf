@@ -4,7 +4,7 @@ import { Check, Search, Phone, PhoneOff, Camera, Download, X, Copy, Mic } from '
 import { useStore, setState, getState, fail, refresh, openConv, convTitle, toast } from '../lib/store.js';
 import { post, upload, squareAvatar, fileUrl } from '../lib/api.js';
 import { Avatar, GroupAvatar, IconButton, Modal, useExitFade } from './ui.jsx';
-import { join, stopRinging, restartMic, setOutput } from '../lib/rtc.js';
+import { join, stopRinging, restartMic, setOutput, syncPtt, pttName, mouseCode, setRecording } from '../lib/rtc.js';
 
 export function PeoplePicker({ title, exclude = [], confirm, onDone, onClose, children, min = 1 }) {
   const friends = useStore(s => s.users.filter(u => u.relation === 'friend' && !exclude.includes(u.id)));
@@ -221,6 +221,7 @@ function VoiceSettings() {
         <button className="btn ghost" onClick={() => setTesting(t => !t)}><Mic size={16} />{testing ? 'Stop test' : 'Test microphone'}</button>
         <div className="meter"><i style={{ transform: `scaleX(${testing ? level : 0})` }} /></div>
       </div>
+      <PushToTalk />
       <Toggle label="Noise suppression" hint="Cuts keyboard and fan noise." on={s.noise !== false} set={v => save({ noise: v }).then(() => restartMic().catch(() => {}))} />
       <Toggle label="Echo cancellation" hint="Keep on unless you use headphones and want full sound." on={s.echo !== false} set={v => save({ echo: v }).then(() => restartMic().catch(() => {}))} />
       <Toggle label="Automatic gain" hint="Evens out loud and quiet speech." on={s.agc !== false} set={v => save({ agc: v }).then(() => restartMic().catch(() => {}))} />
@@ -228,6 +229,44 @@ function VoiceSettings() {
         ? <p className="fine">Wolf may not use your microphone here, so only the system default shows. Allow the microphone for this page, or open Wolf in your browser at {location.origin}.</p>
         : devices.length > 0 && !devices.some(d => d.label) && <p className="fine">Device names show after you allow the microphone once (test it above).</p>}
     </div>
+  );
+}
+
+function PushToTalk() {
+  const s = useStore(st => st.settings);
+  const global = useStore(st => st.pttGlobal);
+  const [rec, setRec] = useState(false);
+  const set = patch => save(patch).then(syncPtt);
+  useEffect(() => {
+    if (!rec) return;
+    setRecording(true);
+    const done = code => { setRec(false); if (code) set({ pttKey: code, ptt: true }); };
+    const key = e => { e.preventDefault(); e.stopPropagation(); done(e.code === 'Escape' ? null : e.code); };
+    const mouse = e => { const c = mouseCode(e); if (c) { e.preventDefault(); done(c); } };
+    const stop = e => e.preventDefault();
+    window.addEventListener('keydown', key, true); window.addEventListener('mousedown', mouse, true); window.addEventListener('contextmenu', stop, true);
+    return () => { setRecording(false); window.removeEventListener('keydown', key, true); window.removeEventListener('mousedown', mouse, true); window.removeEventListener('contextmenu', stop, true); };
+  }, [rec]);
+  const on = !!s.ptt;
+  return (
+    <>
+      <div className="field"><span>Input mode</span>
+        <div className="segmented">
+          <button className={!on ? 'is-on' : ''} onClick={() => set({ ptt: false })}>Voice activity</button>
+          <button className={on ? 'is-on' : ''} onClick={() => s.pttKey ? set({ ptt: true }) : setRec(true)}>Push to talk</button>
+        </div>
+      </div>
+      {on && <div className="two">
+        <div className="field"><span>Shortcut</span>
+          <button className={`btn ghost ptt-key ${rec ? 'is-rec' : ''}`} onClick={() => setRec(r => !r)}>{rec ? 'Press a key or mouse button…' : pttName(s.pttKey)}</button>
+        </div>
+        <label className="field"><span>Release delay <em>{s.pttDelay ?? 200} ms</em></span>
+          <input type="range" min="0" max="1000" step="20" value={s.pttDelay ?? 200} onChange={e => setState(st => ({ settings: { ...st.settings, pttDelay: Number(e.target.value) } }))} onPointerUp={e => set({ pttDelay: Number(e.target.value) })} onKeyUp={e => set({ pttDelay: Number(e.target.value) })} />
+        </label>
+      </div>}
+      {on && <p className="fine">{global ? 'Works while Wolf is in the background too, also in games and other apps.' : 'Works while Wolf is in front. The background shortcut could not start on this computer.'} Side mouse buttons work as well.</p>}
+      {!on && rec && <p className="fine">Press the key or mouse button you want to hold while talking. Escape cancels.</p>}
+    </>
   );
 }
 

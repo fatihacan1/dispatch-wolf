@@ -1,4 +1,5 @@
 // Local API and page for one Wolf node. Bound to 127.0.0.1; only the page itself may call it.
+import { createPtt } from './ptt.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,12 +51,14 @@ export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = 
     convs: wolf.db.all('SELECT * FROM convs ORDER BY last DESC').filter(c => wolf.isMember(c.id, wolf.id)).map(convRow),
     voice: wolf.voiceState(),
     settings: settings(),
+    pttGlobal: ptt.available,
     peers: wolf.peers.size,
   });
 
   // ---------- live updates to the page ----------
   const clients = new Set();
   const push = msg => { const s = JSON.stringify(msg); for (const ws of clients) if (ws.readyState === 1) ws.send(s); };
+  const ptt = createPtt(down => push({ t: 'ptt', down }));
   let changeTimer = null; const scopes = new Set();
   wolf.on('change', ({ scope }) => { scopes.add(scope); clearTimeout(changeTimer); changeTimer = setTimeout(() => { push({ t: 'change', scopes: [...scopes] }); scopes.clear(); }, 60); });
   wolf.on('event', ev => {
@@ -108,7 +111,9 @@ export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = 
     if (typeof b.sounds === 'boolean') s.sounds = b.sounds;
     if (Array.isArray(b.ice)) s.ice = b.ice.filter(x => x && typeof x.urls === 'string' && /^(stun|turn|turns):/.test(x.urls)).slice(0, 4).map(x => ({ urls: x.urls, username: x.username ? String(x.username) : undefined, credential: x.credential ? String(x.credential) : undefined }));
     for (const k of ['mic', 'speaker', 'camera']) if (typeof b[k] === 'string') s[k] = b[k];
-    for (const k of ['noise', 'echo', 'agc']) if (typeof b[k] === 'boolean') s[k] = b[k];
+    for (const k of ['noise', 'echo', 'agc', 'ptt']) if (typeof b[k] === 'boolean') s[k] = b[k];
+    if (typeof b.pttKey === 'string' && b.pttKey.length < 40) s.pttKey = b.pttKey;
+    if (Number.isFinite(b.pttDelay)) s.pttDelay = Math.max(0, Math.min(1000, Math.round(b.pttDelay)));
     if (Number.isFinite(b.volume)) s.volume = Math.max(0, Math.min(2, b.volume));
     wolf.db.kv('settings', s);
     wolf.emit('change', { scope: 'settings' });
@@ -199,12 +204,13 @@ export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = 
     if (new URL(req.url, origin).pathname !== '/ws' || !okOrigin(req.headers.origin)) return socket.destroy();
     wss.handleUpgrade(req, socket, head, ws => {
       clients.add(ws);
-      ws.on('close', () => clients.delete(ws));
+      ws.on('close', () => { clients.delete(ws); if (!clients.size) ptt.watch(null); });
       ws.on('message', raw => {
         let m; try { m = JSON.parse(raw); } catch { return; }
         if (m.t === 'voice') wolf.setVoice(m.conv, m.state);
         else if (m.t === 'rtc') wolf.signal(m.conv, m.to, m.data);
         else if (m.t === 'typing') wolf.typing(m.conv, m.channel);
+        else if (m.t === 'ptt') ptt.watch(typeof m.key === 'string' ? m.key : null);
       });
       ws.send(JSON.stringify({ t: 'hello', id: wolf.id }));
     });
@@ -218,7 +224,7 @@ export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = 
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, host, () => resolve({ server, port: server.address().port, close: () => new Promise(r => { for (const ws of clients) ws.terminate(); server.close(r); }) }));
+    server.listen(port, host, () => resolve({ server, port: server.address().port, close: () => new Promise(r => { ptt.stop(); for (const ws of clients) ws.terminate(); server.close(r); }) }));
   });
 }
 

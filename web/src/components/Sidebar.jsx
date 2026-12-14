@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Users, Plus, Mic, MicOff, Headphones, HeadphoneOff, Settings, PhoneOff, Search, Signal, MonitorUp, Video } from 'lucide-react';
 import { useStore, openHome, openConv, convTitle, userById, getState } from '../lib/store.js';
 import { Avatar, GroupAvatar, IconButton } from './ui.jsx';
-import { leave, toggleMute, toggleDeaf } from '../lib/rtc.js';
+import { leave, toggleMute, toggleDeaf, pttName } from '../lib/rtc.js';
 import { useTick } from './hooks.js';
 import { duration, plain } from '../lib/format.jsx';
 
@@ -65,6 +65,7 @@ function CallPanel() {
   const call = useStore(s => s.call);
   const title = useStore(s => s.call ? convTitle(s.convs.find(c => c.id === s.call.conv)) : '');
   const states = useStore(s => s.call ? Object.values(s.call.peers).map(p => p.state).join(',') : '');
+  const pttKey = useStore(s => pttName(s.settings?.pttKey));
   useTick(call ? 1000 : 0);
   if (!call) return null;
   const peerStates = states ? states.split(',') : [];
@@ -75,6 +76,7 @@ function CallPanel() {
       <button className="call-panel-info" onClick={() => openConv(call.conv)}>
         <span className={`call-state is-${quality}`}><Signal size={14} strokeWidth={2} />{label}</span>
         <span className="call-title">{title} · {duration(call.since)}</span>
+        {call.ptt && call.mic && <span className={`call-ptt ${call.talk ? 'is-talking' : ''}`}>{call.talk ? 'Talking' : `Hold ${pttKey} to talk`}</span>}
       </button>
       <div className="call-panel-actions">
         {call.screen && <MonitorUp size={15} className="call-flag" aria-label="Sharing screen" />}

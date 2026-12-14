@@ -25,7 +25,8 @@ export async function join(conv) {
   try { call.local.mic = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(s) }); }
   catch (e) { call.mic = false; toast(`No microphone: ${e.message}. You joined listening only.`, 'error'); }
   if (!call || call.conv !== conv) { call?.local.mic?.getTracks().forEach(t => t.stop()); return; }
-  if (call.local.mic) watchLevel(getState().me.id, call.local.mic);
+  if (call.local.mic) { applyMic(); watchLevel(getState().me.id, call.local.mic); }
+  syncPtt();
   sendState(); sounds.join(); sync(); publish();
   setState({ ringing: null }); sounds.stopRing();
 }
@@ -36,6 +37,7 @@ export function leave(silent) {
   for (const s of Object.values(c.local)) s?.getTracks().forEach(t => t.stop());
   for (const m of meters.values()) m.src.disconnect(); meters.clear();
   wsSend({ t: 'voice', conv: c.conv, state: null });
+  wsSend({ t: 'ptt', key: null });
   if (!silent) sounds.leave();
   setState({ call: null });
 }
@@ -43,7 +45,7 @@ export function toggleMute() {
   if (!call) return;
   if (call.deaf) { call.deaf = false; applyDeaf(); }
   call.mic = !call.mic;
-  call.local.mic?.getAudioTracks().forEach(t => { t.enabled = call.mic; });
+  applyMic();
   call.mic ? sounds.unmute() : sounds.mute();
   sendState(); publish();
 }
@@ -51,7 +53,7 @@ export function toggleDeaf() {
   if (!call) return;
   call.deaf = !call.deaf;
   if (call.deaf) { call.wasMic = call.mic; call.mic = false; } else call.mic = call.wasMic ?? true;
-  call.local.mic?.getAudioTracks().forEach(t => { t.enabled = call.mic; });
+  applyMic();
   applyDeaf(); call.deaf ? sounds.mute() : sounds.unmute();
   sendState(); publish();
 }
@@ -86,11 +88,46 @@ export async function setOutput(deviceId) { for (const p of call?.peers.values()
 export async function restartMic() {
   if (!call?.local.mic) return;
   const fresh = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(getState().settings) });
-  const track = fresh.getAudioTracks()[0]; track.enabled = call.mic;
+  const track = fresh.getAudioTracks()[0]; track.enabled = micOpen();
   for (const p of call.peers.values()) for (const s of p.senders.mic || []) await s.replaceTrack(track).catch(() => {});
   call.local.mic.getTracks().forEach(t => t.stop());
   call.local.mic = fresh; meters.get(getState().me.id)?.src.disconnect(); meters.delete(getState().me.id); watchLevel(getState().me.id, fresh);
 }
+
+// ---------- push to talk ----------
+// With push to talk on, the microphone only sends while the chosen key or mouse button is held.
+// Keys are caught here while Wolf is in front, and by the Wolf node system-wide while it is not.
+const pttOn = () => { const s = getState().settings || {}; return !!(s.ptt && s.pttKey); };
+const micOpen = () => !!call && call.mic && (!pttOn() || !!call.talk);
+function applyMic() { call?.local.mic?.getAudioTracks().forEach(t => { t.enabled = micOpen(); }); }
+let releaseTimer = null;
+function setTalk(down) {
+  if (!call || !pttOn()) return;
+  clearTimeout(releaseTimer);
+  if (!down) { releaseTimer = setTimeout(() => setTalk2(false), getState().settings.pttDelay ?? 200); return; }
+  setTalk2(true);
+}
+function setTalk2(v) { if (!call || !!call.talk === v) return; call.talk = v; applyMic(); publish(); }
+// Call when push to talk settings change, or a call starts or ends.
+export function syncPtt() {
+  if (call) { if (!pttOn()) call.talk = false; applyMic(); publish(); }
+  wsSend({ t: 'ptt', key: call && pttOn() ? getState().settings.pttKey : null });
+}
+export const pttName = code => !code ? 'Not set' : code.startsWith('Mouse') ? `Mouse button ${code.slice(5)}`
+  : code.replace(/^Key|^Digit/, '').replace(/^Control/, 'Ctrl ').replace(/^Alt/, 'Alt ').replace(/^Shift/, 'Shift ').replace(/^Meta/, 'Win ').replace(/Left$/, 'left').replace(/Right$/, 'right').replace(/^Numpad/, 'Num ').trim();
+export const mouseCode = e => ({ 1: 'Mouse3', 3: 'Mouse4', 4: 'Mouse5' })[e.button];
+let recording = false;
+export const setRecording = v => { recording = v; };
+const local = down => e => {
+  if (recording || !call || !pttOn()) return;
+  const code = e.type.startsWith('mouse') ? mouseCode(e) : e.code;
+  if (code !== getState().settings.pttKey) return;
+  if (e.type === 'keydown' && e.repeat) return;
+  setTalk(down);
+};
+window.addEventListener('keydown', local(true)); window.addEventListener('keyup', local(false));
+window.addEventListener('mousedown', local(true)); window.addEventListener('mouseup', local(false));
+window.addEventListener('blur', () => { if (!getState().pttGlobal) setTalk(false); });
 
 // ---------- internals ----------
 function micConstraints(s) {
@@ -234,13 +271,15 @@ function publish() {
   if (!call) return setState({ call: null });
   const peers = {};
   for (const [id, p] of call.peers) peers[id] = { state: p.state, cam: p.streams.cam || null, screen: p.streams.screen || null };
-  setState(s => ({ call: { conv: call.conv, mic: call.mic, deaf: call.deaf, cam: call.local.cam, screen: call.local.screen, quality: call.quality, since: call.since, peers, speaking: s.call?.speaking || {} } }));
+  setState(s => ({ call: { conv: call.conv, mic: call.mic, deaf: call.deaf, cam: call.local.cam, screen: call.local.screen, quality: call.quality, since: call.since, ptt: pttOn(), talk: !!call.talk, peers, speaking: s.call?.speaking || {} } }));
 }
 
 // ---------- wiring ----------
 let ringTimeout = null;
 onSocket(m => {
   if (m.t === 'rtc') onSignal(m);
+  if (m.t === 'ptt') return setTalk(m.down);
+  if (m.t === 'open') return syncPtt();
   if (m.t !== 'voice') return;
   const me = getState().me?.id;
   if (call && m.conv === call.conv && m.from && m.from !== me) (m.joined ? sounds.join : sounds.leave)();
