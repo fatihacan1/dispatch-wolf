@@ -2,7 +2,7 @@ import { Wordmark } from './ui.jsx';
 import React, { useMemo, useState } from 'react';
 import { Users, Plus, Mic, MicOff, Headphones, HeadphoneOff, Settings, PhoneOff, Search, Signal, MonitorUp, Video, Phone, Check, PictureInPicture2 } from 'lucide-react';
 import { callConv } from './Chat.jsx';
-import { useStore, openHome, openConv, convTitle, userById, getState, markRead } from '../lib/store.js';
+import { useStore, openHome, openConv, convTitle, userById, getState, setState, markRead } from '../lib/store.js';
 import { Avatar, GroupAvatar, IconButton, openMenu } from './ui.jsx';
 import { leave, toggleMute, toggleDeaf, pttName } from '../lib/rtc.js';
 import { useTick } from './hooks.js';
@@ -128,5 +128,12 @@ function popWolf() {
   const s = getState();
   if (s.view.kind === 'chat') return popOut(null, null, s.view.conv);
   if (s.call) return popOut(null);
-  window.open(location.origin + '/', 'wolf-window', `popup,width=1100,height=720,left=${screenX + 60},top=${screenY + 60}`);
+  // Dispatch keeps only its own pop-out window in the app (any web address goes to the browser),
+  // so open that window and fill it with all of Wolf.
+  const old = s.popout?.win; if (old && !old.closed) { old.close(); setState({ popout: null }); }
+  const win = window.open('', 'dispatch-popout', `popup,width=1100,height=720,left=${screenX + 60},top=${screenY + 60}`);
+  if (!win) return;
+  win.document.open();
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Wolf</title><style>html,body{margin:0;height:100%;background:#0d0e10;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style></head><body><iframe src="${location.origin}/" allow="clipboard-read; clipboard-write; fullscreen; autoplay; microphone; camera; display-capture; picture-in-picture"></iframe></body></html>`);
+  win.document.close();
 }
