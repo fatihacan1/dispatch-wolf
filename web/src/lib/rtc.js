@@ -1,0 +1,260 @@
+// Calls: voice, camera and screen share straight between friends' browsers (WebRTC mesh).
+// The Wolf node only carries the signalling messages over the encrypted peer connection.
+import { getState, setState, wsSend, onSocket, convById, toast, userById } from './store.js';
+import { sounds } from './sounds.js';
+
+const ICE_DEFAULT = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+export const QUALITY = {
+  '720p30': { width: 1280, height: 720, frameRate: 30, bitrate: 2_500_000, label: '720p · 30 fps' },
+  '1080p30': { width: 1920, height: 1080, frameRate: 30, bitrate: 4_500_000, label: '1080p · 30 fps' },
+  '1080p60': { width: 1920, height: 1080, frameRate: 60, bitrate: 8_000_000, label: '1080p · 60 fps' },
+  '1440p60': { width: 2560, height: 1440, frameRate: 60, bitrate: 12_000_000, label: '1440p · 60 fps' },
+};
+
+let call = null; // { conv, peers: Map, local: {mic, cam, screen}, ... }
+const volumes = JSON.parse(localStorage.getItem('wolf.volumes') || '{}');
+
+// ---------- public ----------
+export const inCall = conv => !!call && (!conv || call.conv === conv);
+export async function join(conv) {
+  if (call?.conv === conv) return;
+  if (call) leave(true);
+  const s = getState().settings;
+  call = { conv, peers: new Map(), local: { mic: null, cam: null, screen: null }, mic: true, deaf: false, since: Date.now(), quality: '1080p30' };
+  publish();
+  try { call.local.mic = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(s) }); }
+  catch (e) { call.mic = false; toast(`No microphone: ${e.message}. You joined listening only.`, 'error'); }
+  if (!call || call.conv !== conv) { call?.local.mic?.getTracks().forEach(t => t.stop()); return; }
+  if (call.local.mic) watchLevel(getState().me.id, call.local.mic);
+  sendState(); sounds.join(); sync(); publish();
+  setState({ ringing: null }); sounds.stopRing();
+}
+export function leave(silent) {
+  if (!call) return;
+  const c = call; call = null;
+  for (const p of c.peers.values()) closePeer(p);
+  for (const s of Object.values(c.local)) s?.getTracks().forEach(t => t.stop());
+  for (const m of meters.values()) m.src.disconnect(); meters.clear();
+  wsSend({ t: 'voice', conv: c.conv, state: null });
+  if (!silent) sounds.leave();
+  setState({ call: null });
+}
+export function toggleMute() {
+  if (!call) return;
+  if (call.deaf) { call.deaf = false; applyDeaf(); }
+  call.mic = !call.mic;
+  call.local.mic?.getAudioTracks().forEach(t => { t.enabled = call.mic; });
+  call.mic ? sounds.unmute() : sounds.mute();
+  sendState(); publish();
+}
+export function toggleDeaf() {
+  if (!call) return;
+  call.deaf = !call.deaf;
+  if (call.deaf) { call.wasMic = call.mic; call.mic = false; } else call.mic = call.wasMic ?? true;
+  call.local.mic?.getAudioTracks().forEach(t => { t.enabled = call.mic; });
+  applyDeaf(); call.deaf ? sounds.mute() : sounds.unmute();
+  sendState(); publish();
+}
+export async function toggleCamera() {
+  if (!call) return;
+  if (call.local.cam) { stopLocal('cam'); return; }
+  try {
+    const s = getState().settings;
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, deviceId: s.camera ? { ideal: s.camera } : undefined } });
+    if (!call) return stream.getTracks().forEach(t => t.stop());
+    call.local.cam = stream; addLocal('cam', stream);
+  } catch (e) { toast(`Camera: ${e.message}`, 'error'); }
+}
+export async function startScreen({ quality = '1080p30', audio = false } = {}) {
+  if (!call) return;
+  const q = QUALITY[quality] || QUALITY['1080p30'];
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: q.width }, height: { ideal: q.height }, frameRate: { ideal: q.frameRate } }, audio });
+    if (!call) return stream.getTracks().forEach(t => t.stop());
+    if (call.local.screen) stopLocal('screen', true);
+    stream.getVideoTracks().forEach(t => { t.contentHint = q.frameRate >= 60 ? 'motion' : 'detail'; t.onended = () => stopLocal('screen'); });
+    call.quality = quality; call.local.screen = stream; addLocal('screen', stream);
+  } catch (e) { if (e.name !== 'NotAllowedError') toast(`Screen share: ${e.message}`, 'error'); }
+}
+export const stopScreen = () => call?.local.screen && stopLocal('screen');
+export function setVolume(user, v) {
+  volumes[user] = v; localStorage.setItem('wolf.volumes', JSON.stringify(volumes));
+  for (const p of call?.peers.values() || []) if (p.id === user) for (const a of p.audio.values()) a.volume = Math.min(1, v);
+}
+export const volumeOf = user => volumes[user] ?? 1;
+export async function setOutput(deviceId) { for (const p of call?.peers.values() || []) for (const a of p.audio.values()) await a.setSinkId?.(deviceId || '').catch(() => {}); }
+export async function restartMic() {
+  if (!call?.local.mic) return;
+  const fresh = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(getState().settings) });
+  const track = fresh.getAudioTracks()[0]; track.enabled = call.mic;
+  for (const p of call.peers.values()) for (const s of p.senders.mic || []) await s.replaceTrack(track).catch(() => {});
+  call.local.mic.getTracks().forEach(t => t.stop());
+  call.local.mic = fresh; meters.get(getState().me.id)?.src.disconnect(); meters.delete(getState().me.id); watchLevel(getState().me.id, fresh);
+}
+
+// ---------- internals ----------
+function micConstraints(s) {
+  return { deviceId: s.mic ? { ideal: s.mic } : undefined, echoCancellation: s.echo !== false, noiseSuppression: s.noise !== false, autoGainControl: s.agc !== false, channelCount: 1 };
+}
+function sendState() { if (call) wsSend({ t: 'voice', conv: call.conv, state: { mic: call.mic, deaf: call.deaf, cam: !!call.local.cam, screen: !!call.local.screen, since: call.since } }); }
+function signal(to, data) { if (call) wsSend({ t: 'rtc', conv: call.conv, to, data }); }
+function kinds() { const k = {}; for (const [kind, s] of Object.entries(call.local)) if (s) k[s.id] = kind; return k; }
+
+// Everyone else in this chat's call gets a connection; people who left lose theirs.
+function sync() {
+  if (!call) return;
+  const me = getState().me.id;
+  const here = Object.keys(getState().voice[call.conv] || {}).filter(u => u !== me);
+  for (const id of here) if (!call.peers.has(id)) makePeer(id);
+  for (const [id, p] of call.peers) if (!here.includes(id)) { closePeer(p); call.peers.delete(id); }
+  publish();
+}
+
+function makePeer(id) {
+  const s = getState().settings;
+  const pc = new RTCPeerConnection({ iceServers: [...ICE_DEFAULT, ...(s.ice || [])] });
+  const p = { id, pc, polite: getState().me.id > id, makingOffer: false, ignoreOffer: false, kinds: {}, streams: {}, senders: {}, audio: new Map(), state: 'connecting' };
+  call.peers.set(id, p);
+  pc.onnegotiationneeded = async () => {
+    try { p.makingOffer = true; await pc.setLocalDescription(); signal(id, { desc: pc.localDescription }); }
+    catch {} finally { p.makingOffer = false; }
+  };
+  pc.onicecandidate = e => e.candidate && signal(id, { cand: e.candidate });
+  pc.onconnectionstatechange = () => {
+    p.state = pc.connectionState;
+    if (pc.connectionState === 'failed') pc.restartIce();
+    publish();
+  };
+  pc.ontrack = e => {
+    const stream = e.streams[0]; if (!stream) return;
+    const kind = p.kinds[stream.id] || (e.track.kind === 'audio' ? 'mic' : 'cam');
+    p.streams[kind] = stream;
+    if (e.track.kind === 'audio') playAudio(p, stream, kind);
+    const gone = () => {
+      if (stream.getTracks().some(t => t.readyState === 'live' && !t.muted)) return;
+      if (p.streams[kind] === stream) delete p.streams[kind];
+      publish();
+    };
+    e.track.onended = gone; e.track.onmute = gone; e.track.onunmute = () => { p.streams[kind] = stream; publish(); };
+    stream.onremovetrack = gone;
+    publish();
+  };
+  signal(id, { kinds: kinds() });
+  for (const [kind, stream] of Object.entries(call.local)) if (stream) attach(p, kind, stream);
+  return p;
+}
+function attach(p, kind, stream) {
+  p.senders[kind] = stream.getTracks().map(t => p.pc.addTrack(t, stream));
+  if (kind === 'screen') tuneScreen(p);
+}
+async function tuneScreen(p) {
+  const q = QUALITY[call?.quality] || QUALITY['1080p30'];
+  for (const s of p.senders.screen || []) {
+    if (s.track?.kind !== 'video') continue;
+    const params = s.getParameters(); params.encodings = params.encodings?.length ? params.encodings : [{}];
+    params.encodings[0].maxBitrate = q.bitrate; params.encodings[0].maxFramerate = q.frameRate;
+    params.degradationPreference = q.frameRate >= 60 ? 'maintain-framerate' : 'maintain-resolution';
+    await s.setParameters(params).catch(() => {});
+  }
+}
+function addLocal(kind, stream) {
+  for (const p of call.peers.values()) { signal(p.id, { kinds: kinds() }); attach(p, kind, stream); }
+  sendState(); publish();
+}
+function stopLocal(kind, keepState) {
+  if (!call?.local[kind]) return;
+  call.local[kind].getTracks().forEach(t => t.stop());
+  for (const p of call.peers.values()) { for (const s of p.senders[kind] || []) { try { p.pc.removeTrack(s); } catch {} } delete p.senders[kind]; }
+  call.local[kind] = null;
+  if (!keepState) { sendState(); publish(); }
+}
+function closePeer(p) {
+  try { p.pc.close(); } catch {}
+  for (const a of p.audio.values()) { a.srcObject = null; a.remove(); }
+  meters.get(p.id)?.src.disconnect(); meters.delete(p.id);
+}
+function playAudio(p, stream, kind) {
+  let a = p.audio.get(kind);
+  if (!a) { a = document.createElement('audio'); a.autoplay = true; a.style.display = 'none'; document.body.append(a); p.audio.set(kind, a); }
+  a.srcObject = stream; a.volume = Math.min(1, volumeOf(p.id)); a.muted = !!call?.deaf;
+  const out = getState().settings.speaker; if (out) a.setSinkId?.(out).catch(() => {});
+  a.play().catch(() => {});
+  if (kind === 'mic') { meters.get(p.id)?.src.disconnect(); watchLevel(p.id, stream); }
+}
+function applyDeaf() { for (const p of call?.peers.values() || []) for (const a of p.audio.values()) a.muted = call.deaf; }
+
+async function onSignal({ conv, from, data }) {
+  if (!call || call.conv !== conv) return;
+  const p = call.peers.get(from) || makePeer(from);
+  try {
+    if (data.kinds) { p.kinds = { ...p.kinds, ...data.kinds }; for (const [sid, kind] of Object.entries(data.kinds)) for (const [k, st] of Object.entries(p.streams)) if (st.id === sid && k !== kind) { p.streams[kind] = st; delete p.streams[k]; } publish(); }
+    if (data.desc) {
+      const collision = data.desc.type === 'offer' && (p.makingOffer || p.pc.signalingState !== 'stable');
+      p.ignoreOffer = !p.polite && collision;
+      if (p.ignoreOffer) return;
+      await p.pc.setRemoteDescription(data.desc);
+      if (data.desc.type === 'offer') { await p.pc.setLocalDescription(); signal(from, { desc: p.pc.localDescription }); }
+    } else if (data.cand) {
+      try { await p.pc.addIceCandidate(data.cand); } catch (e) { if (!p.ignoreOffer) throw e; }
+    }
+  } catch (e) { console.warn('rtc', e); }
+}
+
+// ---------- who is speaking ----------
+let audioCtx = null; const meters = new Map(); let meterTimer = null;
+function watchLevel(user, stream) {
+  try {
+    audioCtx ||= new AudioContext();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const src = audioCtx.createMediaStreamSource(stream);
+    const an = audioCtx.createAnalyser(); an.fftSize = 512; src.connect(an);
+    meters.set(user, { src, an, buf: new Float32Array(512), hold: 0 });
+    meterTimer ||= setInterval(measure, 90);
+  } catch {}
+}
+function measure() {
+  if (!call) { clearInterval(meterTimer); meterTimer = null; return; }
+  const me = getState().me.id; const now = Date.now();
+  const speaking = {}; let changed = false;
+  for (const [user, m] of meters) {
+    m.an.getFloatTimeDomainData(m.buf);
+    let sum = 0; for (const v of m.buf) sum += v * v;
+    const rms = Math.sqrt(sum / m.buf.length);
+    const muted = user === me ? !call.mic : getState().voice[call.conv]?.[user]?.mic === false;
+    if (rms > 0.018 && !muted) m.hold = now + 280;
+    speaking[user] = m.hold > now;
+  }
+  const prev = getState().call?.speaking || {};
+  for (const k of new Set([...Object.keys(prev), ...Object.keys(speaking)])) if (!!prev[k] !== !!speaking[k]) changed = true;
+  if (changed) setState(s => ({ call: s.call ? { ...s.call, speaking } : null }));
+}
+
+// The page reads the call from the store.
+function publish() {
+  if (!call) return setState({ call: null });
+  const peers = {};
+  for (const [id, p] of call.peers) peers[id] = { state: p.state, cam: p.streams.cam || null, screen: p.streams.screen || null };
+  setState(s => ({ call: { conv: call.conv, mic: call.mic, deaf: call.deaf, cam: call.local.cam, screen: call.local.screen, quality: call.quality, since: call.since, peers, speaking: s.call?.speaking || {} } }));
+}
+
+// ---------- wiring ----------
+let ringTimeout = null;
+onSocket(m => {
+  if (m.t === 'rtc') onSignal(m);
+  if (m.t !== 'voice') return;
+  const me = getState().me?.id;
+  if (call && m.conv === call.conv && m.from && m.from !== me) (m.joined ? sounds.join : sounds.leave)();
+  if (call) sync();
+  // Someone started a call in a chat I am in, and I am not in a call: ring.
+  const conv = convById(m.conv);
+  const others = Object.keys(m.voice[m.conv] || {}).filter(u => u !== me);
+  if (m.joined && !call && conv && others.length === 1 && getState().me?.status !== 'dnd') {
+    setState({ ringing: m.conv });
+    if (conv.kind === 'dm') sounds.ring(); else sounds.join();
+    clearTimeout(ringTimeout); ringTimeout = setTimeout(stopRinging, 32000);
+  }
+  if (getState().ringing && !Object.keys(m.voice[getState().ringing] || {}).some(u => u !== me)) stopRinging();
+});
+export function stopRinging() { sounds.stopRing(); clearTimeout(ringTimeout); setState({ ringing: null }); }
+window.addEventListener('beforeunload', () => leave(true));
+export const describePeer = id => userById(id).name;

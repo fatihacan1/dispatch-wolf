@@ -1,0 +1,35 @@
+{
+  "name": "dispatch-wolf",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Wolf: peer-to-peer chat, calls and screen share for Dispatch. No server, no accounts.",
+  "scripts": {
+    "wolf": "node server/start.js",
+    "dev": "vite --config web/vite.config.js",
+    "build": "vite build --config web/vite.config.js",
+    "test": "node --test --test-concurrency=1 test/p2p.test.js",
+    "test:e2e": "sh test/run-e2e.sh"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "b4a": "^1.9.1",
+    "hypercore-crypto": "^3.7.0",
+    "hyperswarm": "^4.17.2",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@emoji-mart/data": "^1.2.1",
+    "@fontsource-variable/albert-sans": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "emoji-mart": "^5.6.0",
+    "lucide-react": "^1.91.0",
+    "playwright": "^1.66.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.2"
+  }
+}

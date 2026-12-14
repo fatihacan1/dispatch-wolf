@@ -1,0 +1,142 @@
+import React, { useState } from 'react';
+import { MessageCircle, Phone, MoreHorizontal, Check, X, Copy, UserPlus, UserMinus, Ban, Undo2 } from 'lucide-react';
+import { useStore, setState, openDm, fail, toast, refresh, convById, openConv } from '../lib/store.js';
+import { post, api } from '../lib/api.js';
+import { Avatar, IconButton, openMenu, confirmDialog, Empty } from './ui.jsx';
+import { join } from '../lib/rtc.js';
+import { ago } from '../lib/format.jsx';
+import { statusLabel } from './Sidebar.jsx';
+
+const TABS = [['online', 'Online'], ['all', 'All'], ['pending', 'Pending'], ['blocked', 'Blocked']];
+
+export function Home() {
+  const tab = useStore(s => s.view.tab || 'online');
+  const users = useStore(s => s.users);
+  const voice = useStore(s => s.voice);
+  const friends = users.filter(u => u.relation === 'friend');
+  const lists = {
+    online: friends.filter(u => u.online).sort(byName),
+    all: [...friends].sort((a, b) => (b.online - a.online) || byName(a, b)),
+    pending: users.filter(u => u.relation === 'in' || u.relation === 'out').sort((a, b) => (a.relation === 'in' ? -1 : 1)),
+    blocked: users.filter(u => u.relation === 'blocked'),
+  };
+  const list = lists[tab] || [];
+  const inCall = id => Object.entries(voice).find(([, m]) => m[id])?.[0];
+  return (
+    <section className="home">
+      <header className="home-head">
+        <h1 className="display">Friends</h1>
+        <nav className="tabs" role="tablist">
+          {TABS.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'is-current' : ''}`} onClick={() => setState(s => ({ view: { ...s.view, tab: k } }))}>
+              {label}{k === 'pending' && lists.pending.some(u => u.relation === 'in') && <b className="count">{lists.pending.filter(u => u.relation === 'in').length}</b>}
+            </button>
+          ))}
+        </nav>
+      </header>
+      <div className="home-body">
+        <div className="home-main">
+          {tab === 'pending' || tab === 'blocked'
+            ? <div className="people-list">{list.map(u => <PersonRow key={u.id} user={u} />)}{!list.length && <Empty title={tab === 'pending' ? 'No requests waiting' : 'Nobody blocked'}>{tab === 'pending' ? 'Requests you send or get show here until they are answered.' : 'People you block cannot reach you.'}</Empty>}</div>
+            : list.length
+              ? <div className="windows">{list.map(u => <Window key={u.id} user={u} call={inCall(u.id)} />)}</div>
+              : <Empty title={tab === 'online' ? 'Nobody is on right now' : 'No friends yet'}>{tab === 'online' ? 'Friends show up here while their Wolf is running.' : 'Send your friend code to someone, or paste theirs on the right.'}</Empty>}
+        </div>
+        <AddFriend />
+      </div>
+    </section>
+  );
+}
+const byName = (a, b) => a.name.localeCompare(b.name);
+
+// A friend is a window: lit while their computer is on.
+function Window({ user, call }) {
+  const conv = useStore(() => call ? convById(call) : null);
+  const status = user.online ? (call ? (conv ? 'In a call' : 'In a call') : statusLabel(user.status)) : `Last here ${ago(user.seen)}`;
+  return (
+    <article className={`window ${user.online ? 'is-lit' : ''} ${call ? 'is-live' : ''}`} onContextMenu={e => personMenu(e, user)}>
+      <button className="window-face" onClick={() => openDm(user.id).catch(fail)} aria-label={`Message ${user.name}`}>
+        <Avatar id={user.id} size={96} />
+      </button>
+      <div className="window-text">
+        <h3 className="display">{user.name}</h3>
+        <p>{status}</p>
+        {user.about && <p className="window-about">{user.about}</p>}
+      </div>
+      <div className="window-actions">
+        <IconButton icon={MessageCircle} label="Message" onClick={() => openDm(user.id).catch(fail)} />
+        <IconButton icon={Phone} label="Call" onClick={() => callFriend(user.id)} disabled={!user.online} />
+        <IconButton icon={MoreHorizontal} label="More" onClick={e => personMenu(e, user)} />
+      </div>
+    </article>
+  );
+}
+
+export async function callFriend(id) {
+  try { const { conv } = await post(`/api/dm/${id}`); await refresh(); openConv(conv); await join(conv); } catch (e) { fail(e); }
+}
+
+function personMenu(e, user) {
+  openMenu(e, [
+    { label: 'Message', icon: MessageCircle, onClick: () => openDm(user.id).catch(fail) },
+    { label: 'Call', icon: Phone, onClick: () => callFriend(user.id), disabled: !user.online },
+    '-',
+    { label: 'Remove friend', icon: UserMinus, danger: true, onClick: async () => { if (await confirmDialog({ title: `Remove ${user.name}?`, text: 'Your chats stay on your computer. You can add them again with their code.', ok: 'Remove', danger: true })) api(`/api/friends/${user.id}`, { method: 'DELETE' }).then(refresh, fail); } },
+    { label: 'Block', icon: Ban, danger: true, onClick: async () => { if (await confirmDialog({ title: `Block ${user.name}?`, text: 'They will not be able to reach you or message you.', ok: 'Block', danger: true })) post(`/api/friends/${user.id}/block`).then(refresh, fail); } },
+  ]);
+}
+
+function PersonRow({ user }) {
+  const act = (path, method = 'POST') => (method === 'DELETE' ? api(path, { method }) : post(path)).then(refresh, fail);
+  return (
+    <div className="person-row">
+      <Avatar id={user.id} size={40} status={user.relation !== 'blocked'} />
+      <div className="person-text">
+        <strong>{user.name}</strong>
+        <span>{user.relation === 'in' ? 'Wants to be friends' : user.relation === 'out' ? (user.online ? 'Request sent' : 'Request sent · delivered when they are online') : 'Blocked'}</span>
+      </div>
+      {user.relation === 'in' && <>
+        <IconButton icon={Check} label="Accept" onClick={() => act(`/api/friends/${user.id}/accept`)} className="is-yes" />
+        <IconButton icon={X} label="Decline" onClick={() => act(`/api/friends/${user.id}/decline`)} />
+      </>}
+      {user.relation === 'out' && <IconButton icon={X} label="Cancel request" onClick={() => act(`/api/friends/${user.id}`, 'DELETE')} />}
+      {user.relation === 'blocked' && <IconButton icon={Undo2} label="Unblock" onClick={() => act(`/api/friends/${user.id}/unblock`)} />}
+    </div>
+  );
+}
+
+function AddFriend() {
+  const me = useStore(s => s.me);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const send = async e => {
+    e.preventDefault(); if (!code.trim()) return;
+    setBusy(true);
+    try {
+      const r = await post('/api/friends', { code });
+      setCode(''); await refresh();
+      toast(r.rel === 'friend' ? 'You are friends now.' : 'Request sent. It arrives when they are online.');
+      setState(s => ({ view: { ...s.view, tab: r.rel === 'friend' ? 'all' : 'pending' } }));
+    } catch (err) { fail(err); } finally { setBusy(false); }
+  };
+  const copy = () => { navigator.clipboard.writeText(me.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }); };
+  return (
+    <aside className="add-friend">
+      <h2 className="display">Your code</h2>
+      <p className="muted">Send it to a friend. Whoever has it can ask to be your friend; you decide.</p>
+      <button className={`code-box ${copied ? 'is-copied' : ''}`} onClick={copy} aria-label="Copy your friend code">
+        <code>{me.code}</code>
+        <span className="code-copy">{copied ? <Check size={16} /> : <Copy size={16} strokeWidth={1.75} />}{copied ? 'Copied' : 'Copy'}</span>
+      </button>
+      <form className="code-form" onSubmit={send}>
+        <label htmlFor="friend-code">Add a friend</label>
+        <div className="input-row">
+          <input id="friend-code" value={code} onChange={e => setCode(e.target.value)} placeholder="Paste their wolf-… code" autoComplete="off" spellCheck={false} />
+          <button className="btn primary" disabled={busy || !code.trim()}><UserPlus size={16} strokeWidth={2} />Send</button>
+        </div>
+      </form>
+      <p className="fine">No account and no server: friends connect straight to each other, encrypted. Messages reach someone when both of you are online, or through another member of a group.</p>
+    </aside>
+  );
+}
