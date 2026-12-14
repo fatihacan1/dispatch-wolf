@@ -11,7 +11,7 @@ let state = {
   typing: {},       // channel -> { user: until }
   toasts: [],
   call: null,       // filled by rtc.js: { conv, mic, deaf, cam, screen, peers: {}, speaking: {} }
-  ringing: null,    // conv that is ringing for me
+  ringing: [],      // chats calling me, oldest first
   socket: 'connecting',
 };
 const subs = new Set();

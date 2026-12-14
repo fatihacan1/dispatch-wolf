@@ -37,9 +37,12 @@ export function Home() {
       <div className="home-body">
         <div className="home-main">
           {tab === 'pending' || tab === 'blocked'
-            ? (list.length ? <div className="people-list">{list.map(u => <PersonRow key={u.id} user={u} />)}</div> : <Empty title={tab === 'pending' ? 'No requests waiting' : 'Nobody blocked'}>{tab === 'pending' ? 'Requests you send or get show here until they are answered.' : 'People you block cannot reach you.'}</Empty>)
+            ? (list.length ? <div className="people-list"><h2 className="list-label">{tab === 'pending' ? 'Pending' : 'Blocked'} <span>{list.length}</span></h2>{list.map(u => <PersonRow key={u.id} user={u} />)}</div> : <Empty title={tab === 'pending' ? 'No requests waiting' : 'Nobody blocked'}>{tab === 'pending' ? 'Requests you send or get show here until they are answered.' : 'People you block cannot reach you.'}</Empty>)
             : list.length
-              ? <div className="windows">{list.map(u => <Window key={u.id} user={u} call={inCall(u.id)} />)}</div>
+              ? <div className="friends">
+                  <h2 className="list-label">{tab === 'online' ? 'Online' : 'All friends'} <span>{list.length}</span></h2>
+                  {list.map(u => <FriendRow key={u.id} user={u} call={inCall(u.id)} />)}
+                </div>
               : <Empty title={tab === 'online' ? 'Nobody is on right now' : 'No friends yet'}>{tab === 'online' ? 'Friends show up here while their Wolf is running.' : 'Send your friend code to someone, or paste theirs on the right.'}</Empty>}
         </div>
         <AddFriend />
@@ -49,26 +52,23 @@ export function Home() {
 }
 const byName = (a, b) => a.name.localeCompare(b.name);
 
-// A friend is a window: lit while their computer is on.
-function Window({ user, call }) {
+// One friend per row: face, name, what they are doing; message and call on the right.
+function FriendRow({ user, call }) {
   const conv = useStore(() => call ? convById(call) : null);
-  const status = user.online ? (call ? (conv ? 'In a call' : 'In a call') : statusLabel(user.status)) : `Last here ${ago(user.seen)}`;
+  const status = user.online ? (call ? `In a call${conv?.kind === 'group' && conv.name ? ` · ${conv.name}` : ''}` : statusLabel(user.status)) : `Last here ${ago(user.seen)}`;
   return (
-    <article className={`window ${user.online ? 'is-lit' : ''} ${call ? 'is-live' : ''}`} onContextMenu={e => personMenu(e, user)}>
-      <button className="window-face" onClick={() => openDm(user.id).catch(fail)} aria-label={`Message ${user.name}`}>
-        <Avatar id={user.id} size={96} />
-      </button>
-      <div className="window-text">
-        <h3 className="display">{user.name}</h3>
-        <p>{status}</p>
-        {user.about && <p className="window-about">{user.about}</p>}
+    <div className={`friend ${user.online ? '' : 'is-away'}`} onClick={() => openDm(user.id).catch(fail)} onContextMenu={e => personMenu(e, user)} role="button" aria-label={`Message ${user.name}`} tabIndex={0} onKeyDown={e => e.key === 'Enter' && openDm(user.id).catch(fail)}>
+      <Avatar id={user.id} size={40} status />
+      <div className="friend-text">
+        <strong>{user.name}</strong>
+        <span><em className={call ? 'is-live' : ''}>{status}</em>{user.about && <> · {user.about}</>}</span>
       </div>
-      <div className="window-actions">
+      <div className="friend-actions" onClick={e => e.stopPropagation()}>
         <IconButton icon={MessageCircle} label="Message" onClick={() => openDm(user.id).catch(fail)} />
-        <IconButton icon={Phone} label="Call" onClick={() => callFriend(user.id)} disabled={!user.online} />
+        <IconButton icon={Phone} label={user.online ? 'Call' : 'Offline'} onClick={() => callFriend(user.id)} disabled={!user.online} />
         <IconButton icon={MoreHorizontal} label="More" onClick={e => personMenu(e, user)} />
       </div>
-    </article>
+    </div>
   );
 }
 

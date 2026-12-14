@@ -1,5 +1,6 @@
 import { Wordmark } from './components/ui.jsx';
 import React, { useEffect, useState } from 'react';
+import './lib/keys.js';
 import { useStore, connect } from './lib/store.js';
 import { startRail } from './lib/rail.js';
 import { Sidebar } from './components/Sidebar.jsx';
@@ -16,6 +17,7 @@ export default function App() {
   const welcomed = useStore(s => s.welcomed || localStorage.getItem('wolf.welcomed') === '1' || (s.me && s.me.name !== 'Someone'));
   const [dialog, setDialog] = useState(null);
   useEffect(() => { connect(); startRail(); }, []);
+  useEffect(() => { const open = () => setDialog('settings'); window.addEventListener('wolf:settings', open); return () => window.removeEventListener('wolf:settings', open); }, []);
   if (!ready) return <div className="boot">{error ? <p>Wolf is not answering: {error}</p> : <Wordmark big pulse />}</div>;
   if (!welcomed) return <Welcome />;
   return (

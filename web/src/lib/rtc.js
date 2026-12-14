@@ -22,13 +22,13 @@ export async function join(conv) {
   const s = getState().settings;
   call = { conv, peers: new Map(), local: { mic: null, cam: null, screen: null }, mic: true, deaf: false, since: Date.now(), quality: '1080p30' };
   publish();
+  stopRinging(conv);
   try { call.local.mic = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(s) }); }
   catch (e) { call.mic = false; toast(`No microphone: ${e.message}. You joined listening only.`, 'error'); }
   if (!call || call.conv !== conv) { call?.local.mic?.getTracks().forEach(t => t.stop()); return; }
   if (call.local.mic) { applyMic(); watchLevel(getState().me.id, call.local.mic); }
   syncPtt();
   sendState(); sounds.join(); sync(); publish();
-  setState({ ringing: null }); sounds.stopRing();
 }
 export function leave(silent) {
   if (!call) return;
@@ -40,6 +40,7 @@ export function leave(silent) {
   wsSend({ t: 'ptt', key: null });
   if (!silent) sounds.leave();
   setState({ call: null });
+  ringSound();
 }
 export function toggleMute() {
   if (!call) return;
@@ -275,7 +276,27 @@ function publish() {
 }
 
 // ---------- wiring ----------
-let ringTimeout = null;
+// Incoming calls: one card per chat that is calling me (two friends can call at once).
+const ringTimers = new Map();
+function ringSound() {
+  const r = getState().ringing;
+  // The tone plays only while I am not in a call and a DM is calling; a group or a second call just shows its card.
+  if (!call && r.some(id => convById(id)?.kind === 'dm') && getState().me?.status !== 'dnd') sounds.ring(); else sounds.stopRing();
+}
+function startRinging(conv) {
+  if (getState().ringing.includes(conv)) return;
+  setState(s => ({ ringing: [...s.ringing, conv] }));
+  if (convById(conv)?.kind !== 'dm' && !call) sounds.join();
+  ringSound();
+  clearTimeout(ringTimers.get(conv)); ringTimers.set(conv, setTimeout(() => stopRinging(conv), 32000));
+}
+export function stopRinging(conv) {
+  const list = getState().ringing;
+  const left = conv ? list.filter(id => id !== conv) : [];
+  for (const id of conv ? [conv] : list) { clearTimeout(ringTimers.get(id)); ringTimers.delete(id); }
+  if (left.length !== list.length) setState({ ringing: left });
+  ringSound();
+}
 onSocket(m => {
   if (m.t === 'rtc') onSignal(m);
   if (m.t === 'ptt') return setTalk(m.down);
@@ -284,16 +305,15 @@ onSocket(m => {
   const me = getState().me?.id;
   if (call && m.conv === call.conv && m.from && m.from !== me) (m.joined ? sounds.join : sounds.leave)();
   if (call) sync();
-  // Someone started a call in a chat I am in, and I am not in a call: ring.
+  // Someone started a call in a chat I am in, and I am not in it: ring.
   const conv = convById(m.conv);
   const others = Object.keys(m.voice[m.conv] || {}).filter(u => u !== me);
-  if (m.joined && !call && conv && others.length === 1 && getState().me?.status !== 'dnd') {
-    setState({ ringing: m.conv });
-    if (conv.kind === 'dm') sounds.ring(); else sounds.join();
-    clearTimeout(ringTimeout); ringTimeout = setTimeout(stopRinging, 32000);
+  if (m.joined && m.from !== me && call?.conv !== m.conv && conv && others.length === 1 && getState().me?.status !== 'dnd') startRinging(m.conv);
+  // A ringing chat stops ringing when the caller gives up, or when I answered (here or on another Wolf page).
+  for (const id of getState().ringing) {
+    const here = m.voice[id] || {};
+    if (here[me] || !Object.keys(here).some(u => u !== me)) stopRinging(id);
   }
-  if (getState().ringing && !Object.keys(m.voice[getState().ringing] || {}).some(u => u !== me)) stopRinging();
 });
-export function stopRinging() { sounds.stopRing(); clearTimeout(ringTimeout); setState({ ringing: null }); }
 window.addEventListener('beforeunload', () => leave(true));
 export const describePeer = id => userById(id).name;

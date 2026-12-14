@@ -24,7 +24,7 @@ export const sounds = {
   mute: () => tone([392], { dur: 0.1, vol: 0.08, type: 'triangle' }),
   unmute: () => tone([587.33], { dur: 0.1, vol: 0.08, type: 'triangle' }),
   ring() {
-    this.stopRing();
+    if (ringTimer) return;
     const once = () => tone([659.25, 830.61, 659.25, 830.61], { dur: 0.22, gap: 0.16, vol: 0.09, type: 'sine' });
     once(); ringTimer = setInterval(once, 2200);
   },

@@ -74,7 +74,7 @@ function Tile({ t, big, onClick }) {
     <div className={`tile is-${t.kind} ${big ? 'is-big' : ''} ${speaking && t.kind === 'person' ? 'is-speaking' : ''} ${t.stream ? 'has-video' : ''} ${t.connecting ? 'is-connecting' : ''}`} onClick={onClick} onContextMenu={volumeMenu}>
       {t.stream
         ? <video ref={ref} autoPlay playsInline muted className={t.mine && t.kind === 'person' ? 'is-mirror' : ''} />
-        : <div className="tile-face"><Avatar id={t.id} size={big ? 112 : 72} speaking={speaking} /></div>}
+        : <div className="tile-face"><Avatar id={t.id} size={big ? 112 : 72} /></div>}
       <div className="tile-label">
         {t.kind === 'screen' ? <MonitorUp size={14} /> : t.st?.deaf ? <HeadphoneOff size={14} /> : t.st?.mic === false ? <MicOff size={14} /> : null}
         <span>{t.kind === 'screen' ? `${t.mine ? 'Your' : user.name + "'s"} screen` : t.mine ? `${user.name} (you)` : user.name}</span>

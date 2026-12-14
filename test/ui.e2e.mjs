@@ -39,9 +39,9 @@ await step('friend request and accept', async () => {
   await shot(A, '02-pending');
   await A.getByRole('button', { name: 'Accept' }).click();
   await A.getByRole('tab', { name: 'Online' }).click();
-  await A.locator('.window.is-lit').waitFor({ timeout: 20000 });
+  await A.locator('.friend:not(.is-away)').waitFor({ timeout: 20000 });
   await B.getByRole('tab', { name: 'Online' }).click();
-  await B.locator('.window.is-lit').waitFor({ timeout: 20000 });
+  await B.locator('.friend:not(.is-away)').waitFor({ timeout: 20000 });
   await shot(B, '03-friends-wall');
 });
 
@@ -111,6 +111,8 @@ await step('call: ring, accept, audio, camera', async () => {
   await B.locator('.ringing').waitFor({ timeout: 15000 });
   await shot(B, '07-ringing');
   await B.getByRole('button', { name: 'Accept' }).click();
+  // Answering stops the ringing at once.
+  await B.locator('.ringing').waitFor({ state: 'detached', timeout: 3000 });
   await A.locator('.call-state.is-good').waitFor({ timeout: 30000 });
   await B.locator('.call-state.is-good').waitFor({ timeout: 30000 });
   // The fake microphone beeps: someone should light up as speaking.
@@ -166,13 +168,52 @@ await step('inside Dispatch: rail status from an iframe, pop-out', async () => {
   await tile.waitFor({ timeout: 20000 });
   await host.waitForTimeout(1500);
   await tile.hover();
-  await tile.getByRole('button', { name: 'Pop out into its own window' }).click();
-  const popped = await f.locator('body').evaluate(async () => { for (let i = 0; i < 30 && !document.pictureInPictureElement; i++) await new Promise(r => setTimeout(r, 100)); return { pip: !!document.pictureInPictureElement, enabled: document.pictureInPictureEnabled }; });
-  console.log('     pop-out in an iframe:', JSON.stringify(popped));
-  if (!popped.pip) throw new Error('pop-out did not open: ' + await f.locator('.toasts').innerText());
+  const [pop] = await Promise.all([host.context().waitForEvent('page'), tile.getByRole('button', { name: 'Pop out into its own window' }).click()]);
+  await pop.locator('.popwin video').waitFor({ timeout: 10000 });
+  await pop.waitForFunction(() => document.querySelector('.popwin video')?.videoWidth > 0, null, { timeout: 15000 });
+  // Its buttons work (the window has its own React root) and it resizes like any window.
+  const micBtn = pop.locator('.popwin-btn').first();
+  const before = await micBtn.getAttribute('aria-label');
+  await micBtn.click();
+  await pop.waitForFunction(b => document.querySelector('.popwin-btn').getAttribute('aria-label') !== b, before, { timeout: 5000 });
+  await pop.setViewportSize({ width: 1100, height: 700 });
+  await pop.screenshot({ path: path.join(shots, '12-popout.png') });
+  await micBtn.click();
+  console.log('     pop-out window: ok');
   await f.getByRole('button', { name: 'Leave' }).first().click();
   await B.getByRole('button', { name: 'Leave' }).first().click();
   await host.close();
+});
+
+if (process.env.C_URL) await step('two calls at once', async () => {
+  const C = await mk(process.env.C_URL);
+  await C.getByPlaceholder('Your name').fill('Cem');
+  await C.getByRole('button', { name: 'Start' }).click();
+  await B.locator('.side-row.nav').first().click();
+  const code = await B.locator('.code-box code').first().textContent();
+  await C.getByPlaceholder(/Paste their/).fill(code);
+  await C.getByRole('button', { name: 'Send' }).click();
+  await B.getByRole('tab', { name: /Pending/ }).click();
+  await B.getByRole('button', { name: 'Accept' }).click({ timeout: 60000 });
+  await B.getByRole('tab', { name: 'Online' }).click();
+  await C.getByRole('tab', { name: 'Online' }).click();
+  await C.locator('.friend:not(.is-away)').waitFor({ timeout: 30000 });
+  await B.locator('.friend:not(.is-away)').nth(1).waitFor({ timeout: 30000 });
+  await shot(B, '13-friends-online');
+  // A and Cem call Bora at the same time.
+  await A.locator('.side-row.chat', { hasText: 'Bora' }).click();
+  await A.getByRole('button', { name: 'Start a voice call' }).click();
+  await C.getByRole('button', { name: 'Message Bora' }).click();
+  await C.getByRole('button', { name: 'Start a voice call' }).click();
+  await B.locator('.ringing').nth(1).waitFor({ timeout: 20000 });
+  await B.waitForTimeout(600);
+  await shot(B, '14-two-calls');
+  await B.locator('.ringing', { hasText: 'Cem' }).getByRole('button', { name: 'Decline' }).click();
+  await B.locator('.ringing').nth(1).waitFor({ state: 'detached', timeout: 3000 });
+  await B.getByRole('button', { name: 'Accept' }).click();
+  await B.locator('.ringing').waitFor({ state: 'detached', timeout: 3000 });
+  await B.locator('.call-state.is-good').waitFor({ timeout: 30000 });
+  for (const p of [A, B, C]) await p.getByRole('button', { name: 'Leave' }).first().click().catch(() => {});
 });
 
 await browser.close();

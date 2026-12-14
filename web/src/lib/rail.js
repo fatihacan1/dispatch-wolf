@@ -18,7 +18,7 @@ export function startRail() {
       people,
       speaking: people.filter(p => p.speaking).map(p => p.id),
       unread,
-      ringing: s.ringing ? convTitle(convById(s.ringing)) : null,
+      ringing: s.ringing.length ? convTitle(convById(s.ringing[0])) : null,
       pending: s.users.filter(u => u.relation === 'in').length,
     };
     const json = JSON.stringify(status);
@@ -32,7 +32,7 @@ export function startRail() {
   // Dispatch can ask the page to act (click on the rail call strip).
   window.addEventListener('message', e => {
     if (e.data?.type === 'dispatch:tool-command' && e.data.command === 'open-call') {
-      const c = getState().call?.conv || getState().ringing;
+      const c = getState().call?.conv || getState().ringing[0];
       if (c) openConv(c);
     }
   });

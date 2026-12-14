@@ -1,9 +1,10 @@
 import { Wordmark } from './ui.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Search, Phone, PhoneOff, Camera, Download, X, Copy, Mic } from 'lucide-react';
-import { useStore, setState, getState, fail, refresh, openConv, convTitle, toast } from '../lib/store.js';
+import { useStore, setState, getState, fail, refresh, openConv, convTitle, toast, userById } from '../lib/store.js';
 import { post, upload, squareAvatar, fileUrl } from '../lib/api.js';
 import { Avatar, GroupAvatar, IconButton, Modal, useExitFade } from './ui.jsx';
+import { SHORTCUTS } from '../lib/keys.js';
 import { join, stopRinging, restartMic, setOutput, syncPtt, pttName, mouseCode, setRecording } from '../lib/rtc.js';
 
 export function PeoplePicker({ title, exclude = [], confirm, onDone, onClose, children, min = 1 }) {
@@ -68,18 +69,25 @@ function LightboxView({ f }) {
 }
 
 export function IncomingCall() {
-  const conv = useStore(s => s.ringing ? s.convs.find(c => c.id === s.ringing) : null);
-  const caller = useStore(s => s.ringing ? Object.keys(s.voice[s.ringing] || {}).find(u => u !== s.me.id) : null);
+  const ringing = useStore(s => s.ringing);
+  if (!ringing.length) return null;
+  return <div className="ringing-stack">{ringing.map(id => <Ring key={id} id={id} />)}</div>;
+}
+function Ring({ id }) {
+  const conv = useStore(s => s.convs.find(c => c.id === id));
+  const caller = useStore(s => Object.keys(s.voice[id] || {}).find(u => u !== s.me.id));
+  const busy = useStore(s => !!s.call);
   if (!conv || !caller) return null;
+  const who = userById(caller).name;
   return (
-    <div className="ringing" role="alertdialog" aria-label="Incoming call">
-      <Avatar id={caller} size={56} speaking />
+    <div className="ringing" role="alertdialog" aria-label={`Incoming call from ${who}`}>
+      <span className="ringing-face"><Avatar id={caller} size={44} /></span>
       <div className="ringing-text">
-        <span className="display">{conv.kind === 'dm' ? convTitle(conv) : convTitle(conv)}</span>
-        <span>{conv.kind === 'dm' ? 'is calling you' : 'started a call'}</span>
+        <strong>{conv.kind === 'dm' ? who : convTitle(conv)}</strong>
+        <span>{conv.kind === 'dm' ? (busy ? 'Calling you · you are in another call' : 'Incoming call') : `${who} started a call`}</span>
       </div>
-      <button className="round-btn is-no" onClick={stopRinging} aria-label="Decline"><PhoneOff size={20} /></button>
-      <button className="round-btn is-yes" onClick={() => { openConv(conv.id); join(conv.id); }} aria-label="Accept"><Phone size={20} /></button>
+      <button className="round-btn is-no" onClick={() => stopRinging(id)} aria-label="Decline"><PhoneOff size={18} /></button>
+      <button className="round-btn is-yes" onClick={() => { openConv(id); join(id); }} aria-label={busy ? 'Leave your call and answer' : 'Accept'}><Phone size={18} /></button>
     </div>
   );
 }
@@ -108,7 +116,7 @@ export function Welcome() {
   );
 }
 
-const SECTIONS = [['profile', 'Profile'], ['voice', 'Voice and video'], ['notify', 'Notifications'], ['network', 'Connection']];
+const SECTIONS = [['profile', 'Profile'], ['voice', 'Voice and video'], ['notify', 'Notifications'], ['keys', 'Keyboard'], ['network', 'Connection']];
 export function Settings({ onClose }) {
   const [sec, setSec] = useState('profile');
   return (
@@ -124,6 +132,7 @@ export function Settings({ onClose }) {
           {sec === 'profile' && <ProfileSettings />}
           {sec === 'voice' && <VoiceSettings />}
           {sec === 'notify' && <NotifySettings />}
+          {sec === 'keys' && <KeySettings />}
           {sec === 'network' && <NetworkSettings />}
         </div>
       </div>}
@@ -267,6 +276,19 @@ function PushToTalk() {
       {on && <p className="fine">{global ? 'Works while Wolf is in the background too, also in games and other apps.' : 'Works while Wolf is in front. The background shortcut could not start on this computer.'} Side mouse buttons work as well.</p>}
       {!on && rec && <p className="fine">Press the key or mouse button you want to hold while talking. Escape cancels.</p>}
     </>
+  );
+}
+
+function KeySettings() {
+  const ptt = useStore(s => s.settings.ptt && s.settings.pttKey);
+  return (
+    <div className="settings-sec">
+      <h3>Keyboard</h3>
+      <p className="modal-text">These work while Wolf is in front.{ptt ? ` Push to talk (${pttName(ptt)}) works everywhere.` : ' For a key that works in other apps too, turn on push to talk in Voice and video.'}</p>
+      <dl className="keys">
+        {SHORTCUTS.map(([what, keys]) => <div key={what} className="keys-row"><dt>{what}</dt><dd>{keys.map(k => <kbd key={k}>{k}</kbd>)}</dd></div>)}
+      </dl>
+    </div>
   );
 }
 
