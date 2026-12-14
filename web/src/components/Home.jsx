@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { MessageCircle, Phone, MoreHorizontal, Check, X, Copy, UserPlus, UserMinus, Ban, Undo2 } from 'lucide-react';
-import { useStore, setState, openDm, fail, toast, refresh, convById, openConv } from '../lib/store.js';
+import { MessageCircle, Phone, MoreHorizontal, PictureInPicture2, Check, X, Copy, UserPlus, UserMinus, Ban, Undo2 } from 'lucide-react';
+import { useStore, setState, getState, openDm, fail, toast, refresh, convById, openConv } from '../lib/store.js';
 import { post, api } from '../lib/api.js';
 import { Avatar, IconButton, openMenu, confirmDialog, Empty } from './ui.jsx';
 import { join } from '../lib/rtc.js';
+import { popOut } from './Popout.jsx';
 import { ago } from '../lib/format.jsx';
 import { statusLabel } from './Sidebar.jsx';
 
@@ -72,10 +73,18 @@ function FriendRow({ user, call }) {
       <div className="friend-actions" onClick={e => e.stopPropagation()}>
         <IconButton icon={MessageCircle} label="Message" onClick={() => openDm(user.id).catch(fail)} />
         <IconButton icon={Phone} label={user.online ? 'Call' : 'Offline'} onClick={() => callFriend(user.id)} disabled={!user.online} />
+        <IconButton icon={PictureInPicture2} label="Pop out" onClick={() => popFriend(user.id)} />
         <IconButton icon={MoreHorizontal} label="More" onClick={e => personMenu(e, user)} />
       </div>
     </div>
   );
+}
+
+// Pop a friend's chat into its own window without opening it here first.
+export async function popFriend(id) {
+  const dm = getState().convs.find(c => c.kind === 'dm' && c.other === id);
+  if (dm) return popOut(null, null, dm.id);
+  try { const { conv } = await post(`/api/dm/${id}`); await refresh(); popOut(null, null, conv); } catch (e) { fail(e); }
 }
 
 export async function callFriend(id) {
@@ -86,6 +95,7 @@ function personMenu(e, user) {
   openMenu(e, [
     { label: 'Message', icon: MessageCircle, onClick: () => openDm(user.id).catch(fail) },
     { label: 'Call', icon: Phone, onClick: () => callFriend(user.id), disabled: !user.online },
+    { label: 'Pop out', icon: PictureInPicture2, onClick: () => popFriend(user.id) },
     '-',
     { label: 'Remove friend', icon: UserMinus, danger: true, onClick: async () => { if (await confirmDialog({ title: `Remove ${user.name}?`, text: 'Your chats stay on your computer. You can add them again with their code.', ok: 'Remove', danger: true })) api(`/api/friends/${user.id}`, { method: 'DELETE' }).then(refresh, fail); } },
     { label: 'Block', icon: Ban, danger: true, onClick: async () => { if (await confirmDialog({ title: `Block ${user.name}?`, text: 'They will not be able to reach you or message you.', ok: 'Block', danger: true })) post(`/api/friends/${user.id}/block`).then(refresh, fail); } },
