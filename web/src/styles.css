@@ -512,19 +512,53 @@ kbd { min-width: 24px; height: 24px; padding: 0 7px; display: inline-grid; place
 
 /* ---------- pop-out window ---------- */
 .popwin-body { margin: 0; background: #08090a; overflow: hidden; }
-.popwin { height: 100vh; display: flex; flex-direction: column; justify-content: flex-end; }
-.popwin.has-video { justify-content: stretch; }
-.popwin-video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; }
-.popwin:not(.has-video) .popwin-bar { flex: 1; flex-direction: column; justify-content: center; gap: 18px; }
-.popwin-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; background: var(--bg); }
-.popwin-people { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.popwin:not(.has-video) .popwin-people .avatar { --s: 48px !important; }
-.popwin-face { position: relative; }
-.popwin-face.is-muted .avatar { opacity: .6; }
-.popwin-mute { position: absolute; right: -3px; bottom: -3px; padding: 2px; border-radius: 50%; background: var(--danger); color: #fff; width: 15px; height: 15px; }
-.popwin-actions { display: flex; gap: 6px; }
-.popwin-btn { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); color: var(--text); transition: background .14s, transform .12s; }
-.popwin-btn:hover { background: var(--hover); }
-.popwin-btn:active { transform: scale(.92); }
-.popwin-btn.is-on { background: var(--bone); color: var(--ink); }
-.popwin-btn.is-leave { background: var(--danger); color: #fff; }
+.popwin-root { height: 100%; }
+.popwin { height: 100vh; display: flex; flex-direction: column; background: #08090a; }
+.popwin-head { display: flex; align-items: center; gap: 10px; flex: none; padding: 8px 8px 0 12px; min-width: 0; }
+.popwin-head .call-state { flex: none; font-size: 12.5px; }
+.popwin-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--text-2); }
+.popwin-chat-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.popwin-chat-btn:hover { background: var(--hover); }
+.popwin-chat-btn.is-on { background: var(--selected); }
+.popwin-main { position: relative; flex: 1; min-height: 0; display: flex; }
+.popwin-stage { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.popwin .tiles { min-width: 0; padding: 8px; gap: 8px; }
+.popwin .tiles:not(.has-focus) .tile-strip { gap: 8px; }
+.popwin .tiles:not(.has-focus) .tile-strip .tile { flex: none; width: calc((100% - (var(--cols) - 1) * 8px) / var(--cols)); height: calc((100% - (var(--rows) - 1) * 8px) / var(--rows)); max-width: none; min-width: 0; aspect-ratio: auto; }
+.popwin .tiles.has-focus .tile-strip { right: 14px; bottom: 14px; max-width: calc(100% - 28px); }
+.popwin .tiles.has-focus .tile-strip .tile { height: clamp(52px, 17vh, 104px); min-width: 0; }
+.popwin .tile { container-type: size; }
+.popwin .tile-face .avatar { --s: clamp(28px, 44cqmin, 112px) !important; }
+.popwin .controls { flex: none; justify-content: center; padding: 0 8px 8px; }
+.popwin .controls-time { display: none; }
+.popwin-chat { width: 280px; flex: none; display: flex; flex-direction: column; min-height: 0; margin: 8px 8px 8px 0; border-radius: var(--r-lg); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.popwin-chat header { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.popwin-chat header .icon-btn { width: 26px; height: 26px; }
+.popwin-chat header [data-tip]::after { display: none; }
+.popwin-msgs { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 10px 4px; display: flex; flex-direction: column; gap: 10px; }
+.popwin-msgs > :first-child { margin-top: auto; }
+.popwin-msg { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.popwin-msg > div { flex: 1; min-width: 0; }
+.popwin-msg p { margin: 0; }
+.popwin-msg-head { display: flex; align-items: baseline; gap: 6px; line-height: 1.3; }
+.popwin-msg-head time { font-size: 11px; color: var(--text-3); }
+.popwin-msg img { display: block; max-width: 100%; max-height: 140px; margin-top: 4px; border-radius: var(--r-sm); }
+.popwin-msg a { overflow-wrap: anywhere; }
+.popwin-chat form { display: flex; align-items: center; gap: 6px; margin: 8px; padding: 4px 4px 4px 12px; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.popwin-chat form:focus-within { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.popwin-chat input { flex: 1; min-width: 0; height: 28px; border: 0; outline: 0; background: none; font-size: 13px; }
+.popwin-chat .send { width: 28px; height: 28px; }
+@media (max-width: 560px) {
+  .popwin-chat { position: absolute; inset: 8px; width: auto; margin: 0; z-index: 3; }
+  .popwin .controls .leave { width: 40px; padding: 0; gap: 0; font-size: 0; }
+  .popwin-head .call-state span, .popwin-head .call-ptt { display: none; }
+}
+@media (max-width: 340px) { .popwin .controls-main { gap: 2px; padding: 3px; } .popwin .controls-main .icon-btn, .popwin .controls .leave { width: 36px; height: 36px; } }
+@media (max-height: 260px) {
+  .popwin-head { display: none; }
+  .popwin .tiles { padding: 4px; gap: 4px; }
+  .popwin .controls { padding: 0 4px 4px; }
+  .popwin .controls-main { padding: 3px; }
+  .popwin .controls-main .icon-btn, .popwin .controls .leave { width: 34px; height: 34px; }
+  .popwin .controls .leave { padding: 0; gap: 0; font-size: 0; }
+}

@@ -182,10 +182,10 @@ await step('inside Dispatch: rail status from an iframe, pop-out', async () => {
   await pop.locator('.popwin video').waitFor({ timeout: 10000 });
   await pop.waitForFunction(() => document.querySelector('.popwin video')?.videoWidth > 0, null, { timeout: 15000 });
   // Its buttons work (the window has its own React root) and it resizes like any window.
-  const micBtn = pop.locator('.popwin-btn').first();
+  const micBtn = pop.locator('.popwin .controls-main .icon-btn').first();
   const before = await micBtn.getAttribute('aria-label');
   await micBtn.click();
-  await pop.waitForFunction(b => document.querySelector('.popwin-btn').getAttribute('aria-label') !== b, before, { timeout: 5000 });
+  await pop.waitForFunction(b => document.querySelector('.popwin .controls-main .icon-btn').getAttribute('aria-label') !== b, before, { timeout: 5000 });
   await pop.setViewportSize({ width: 1100, height: 700 });
   await pop.screenshot({ path: path.join(shots, '12-popout.png') });
   await micBtn.click();

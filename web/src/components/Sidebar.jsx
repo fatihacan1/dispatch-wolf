@@ -72,6 +72,12 @@ function ChatRow({ conv, current }) {
   );
 }
 
+// How the call is doing, from the connection states of the others ("connected,failed").
+export function callStatus(states) {
+  const list = states ? states.split(',') : [];
+  const quality = !list.length ? 'waiting' : list.every(s => s === 'connected') ? 'good' : list.some(s => s === 'failed') ? 'bad' : 'connecting';
+  return [quality, { waiting: 'Waiting for others', good: 'Voice connected', connecting: 'Connecting…', bad: 'Connection trouble' }[quality]];
+}
 function CallPanel() {
   const call = useStore(s => s.call);
   const title = useStore(s => s.call ? convTitle(s.convs.find(c => c.id === s.call.conv)) : '');
@@ -79,9 +85,7 @@ function CallPanel() {
   const pttKey = useStore(s => pttName(s.settings?.pttKey));
   useTick(call ? 1000 : 0);
   if (!call) return null;
-  const peerStates = states ? states.split(',') : [];
-  const quality = !peerStates.length ? 'waiting' : peerStates.every(s => s === 'connected') ? 'good' : peerStates.some(s => s === 'failed') ? 'bad' : 'connecting';
-  const label = { waiting: 'Waiting for others', good: 'Voice connected', connecting: 'Connecting…', bad: 'Connection trouble' }[quality];
+  const [quality, label] = callStatus(states);
   return (
     <div className="call-panel">
       <button className="call-panel-info" onClick={() => openConv(call.conv)}>

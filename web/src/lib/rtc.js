@@ -68,11 +68,16 @@ export async function toggleCamera() {
     call.local.cam = stream; addLocal('cam', stream);
   } catch (e) { toast(`Camera: ${e.message}`, 'error'); }
 }
-export async function startScreen({ quality = '1080p30', audio = false } = {}) {
+// media: a second place to ask from. A click in the pop-out window does not count as a click on this page,
+// so when the browser refuses here, that window asks (and the share lives as long as it does).
+export async function startScreen({ quality = '1080p30', audio = false, media } = {}) {
   if (!call) return;
   const q = QUALITY[quality] || QUALITY['1080p30'];
   try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: q.width }, height: { ideal: q.height }, frameRate: { ideal: q.frameRate } }, audio });
+    const want = { video: { width: { ideal: q.width }, height: { ideal: q.height }, frameRate: { ideal: q.frameRate } }, audio };
+    let from = navigator.mediaDevices;
+    const stream = await from.getDisplayMedia(want).catch(e => { if (e.name !== 'InvalidStateError' || !media || media === from) throw e; from = media; return from.getDisplayMedia(want); });
+    stream.from = from;
     if (!call) return stream.getTracks().forEach(t => t.stop());
     if (call.local.screen) stopLocal('screen', true);
     stream.getVideoTracks().forEach(t => { t.contentHint = q.frameRate >= 60 ? 'motion' : 'detail'; t.onended = () => stopLocal('screen'); });

@@ -97,7 +97,7 @@ export function openMenu(e, items) {
   e.preventDefault(); e.stopPropagation();
   const r = e.currentTarget?.getBoundingClientRect?.();
   const at = e.type === 'contextmenu' || !r ? { x: e.clientX, y: e.clientY } : { x: r.left, y: r.bottom + 6 };
-  menuFn?.({ ...at, items: items.filter(Boolean) });
+  menuFn?.({ ...at, doc: e.currentTarget?.ownerDocument || e.target?.ownerDocument || document, items: items.filter(Boolean) });
 }
 export function MenuHost() {
   const [menu, setMenu] = useState(null);
@@ -107,15 +107,18 @@ export function MenuHost() {
   useLayoutEffect(() => {
     if (!menu || !ref.current) return;
     const r = ref.current.getBoundingClientRect();
-    setPos({ x: Math.min(menu.x, innerWidth - r.width - 8), y: menu.y + r.height > innerHeight - 8 ? Math.max(8, menu.y - r.height) : menu.y });
+    const { innerWidth: w, innerHeight: h } = menu.doc.defaultView;
+    setPos({ x: Math.max(8, Math.min(menu.x, w - r.width - 8)), y: menu.y + r.height > h - 8 ? Math.max(8, Math.min(menu.y - r.height, h - r.height - 8)) : menu.y });
   }, [menu]);
   useEffect(() => {
     if (!menu) return;
     const off = () => setMenu(null);
     const key = e => e.key === 'Escape' && off();
-    setTimeout(() => window.addEventListener('mousedown', off), 0);
-    window.addEventListener('keydown', key); window.addEventListener('blur', off);
-    return () => { window.removeEventListener('mousedown', off); window.removeEventListener('keydown', key); window.removeEventListener('blur', off); };
+    const view = menu.doc.defaultView;   // the menu may be in the call's pop-out window
+    if (!view) return off();
+    setTimeout(() => view.addEventListener('mousedown', off), 0);
+    view.addEventListener('keydown', key); view.addEventListener('blur', off);
+    return () => { view.removeEventListener('mousedown', off); view.removeEventListener('keydown', key); view.removeEventListener('blur', off); };
   }, [menu]);
   if (!menu) return null;
   return createPortal(
@@ -125,7 +128,7 @@ export function MenuHost() {
           {it.icon && <it.icon size={16} strokeWidth={1.75} />}<span>{it.label}</span>{it.hint && <kbd>{it.hint}</kbd>}
         </button>
       ))}
-    </div>, document.body);
+    </div>, menu.doc.body);
 }
 
 export function Toasts() {
