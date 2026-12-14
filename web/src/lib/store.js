@@ -160,7 +160,7 @@ function notify(msg) {
   if (state.settings.notify === false || state.me?.status === 'dnd' || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   if (document.visibilityState === 'visible' && document.hasFocus()) return;
   const c = convById(msg.conv); const u = userById(msg.author);
-  const n = new Notification(c?.kind === 'group' ? `${u.name} in ${convTitle(c)}` : u.name, { body: msg.body || (msg.files.length ? 'Sent a file' : ''), icon: u.avatar ? `/api/files/${u.avatar}` : '/favicon.svg', silent: true });
+  const n = new Notification(c?.kind === 'group' ? `${u.name} in ${convTitle(c)}` : u.name, { body: msg.body || (msg.files.length ? 'Sent a file' : ''), icon: u.avatar ? `/api/files/${u.avatar}` : '/icon-192.png', silent: true });
   n.onclick = () => { window.focus(); openConv(msg.conv, msg.channel); n.close(); };
 }
 
