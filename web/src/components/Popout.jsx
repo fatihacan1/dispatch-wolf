@@ -15,7 +15,10 @@ import { useTick } from './hooks.js';
 // The pop-out is a real window (resize, maximize, move to another screen), like Discord's.
 // Inside Dispatch it opens as its own always-on-top window; in a browser as a popup window.
 // Where no window may be opened, Document Picture-in-Picture or the video's own picture-in-picture is used.
-export const canPopCall = () => true;
+// Wolf itself popped out into a window: that window is the pop-out, so nothing inside it pops out again.
+export const POPPED = new URLSearchParams(location.search).has('popped');
+if (POPPED) document.documentElement.classList.add('is-popped');
+export const canPopCall = () => !POPPED;
 
 function dress(win) {
   const doc = win.document;
@@ -31,6 +34,7 @@ function dress(win) {
 
 // conv: pop out a conversation (its chat, and its call when there is one) even when I am not in a call.
 export async function popOut(key, video, conv = null) {
+  if (POPPED) return;
   const old = getState().popout?.win;
   if (old && !old.closed) { setState({ popout: { win: old, key, conv } }); old.focus(); return; }
   const w = 720, h = 480;

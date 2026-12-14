@@ -6,7 +6,6 @@ import { useStore, openHome, openConv, convTitle, userById, getState, setState, 
 import { Avatar, GroupAvatar, IconButton, openMenu } from './ui.jsx';
 import { leave, toggleMute, toggleDeaf, pttName } from '../lib/rtc.js';
 import { useTick } from './hooks.js';
-import { popOut } from './Popout.jsx';
 import { duration, plain } from '../lib/format.jsx';
 
 export function Sidebar({ onNewGroup, onSettings }) {
@@ -22,7 +21,7 @@ export function Sidebar({ onNewGroup, onSettings }) {
   return (
     <aside className="sidebar">
       <div className="side-top">
-        <div className="brand"><Wordmark /><button className="brand-pop" onClick={popWolf} aria-label="Pop out into its own window" data-tip="Pop out"><PictureInPicture2 size={16} strokeWidth={1.75} /><span>Pop out</span></button></div>
+        <div className="brand"><Wordmark />{!POPPED && <button className="brand-pop" onClick={popWolf} aria-label="Pop out into its own window" data-tip="Pop out"><PictureInPicture2 size={16} strokeWidth={1.75} /><span>Pop out</span></button>}</div>
         <label className="side-search">
           <Search size={15} strokeWidth={1.75} />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a chat" aria-label="Find a chat" />
@@ -123,17 +122,17 @@ function MeCard({ onSettings }) {
 export const statusLabel = s => ({ online: 'Online', idle: 'Away', dnd: 'Do not disturb', invisible: 'Invisible' }[s] || 'Online');
 export { getState };
 
-// The pop-out button at the top: the open chat, or the call, or else all of Wolf in its own window.
+// The pop-out button at the top: all of Wolf in its own window (friends, chats, calls), always on top.
 function popWolf() {
   const s = getState();
-  if (s.view.kind === 'chat') return popOut(null, null, s.view.conv);
-  if (s.call) return popOut(null);
   // Dispatch keeps only its own pop-out window in the app (any web address goes to the browser),
   // so open that window and fill it with all of Wolf.
   const old = s.popout?.win; if (old && !old.closed) { old.close(); setState({ popout: null }); }
   const win = window.open('', 'dispatch-popout', `popup,width=1100,height=720,left=${screenX + 60},top=${screenY + 60}`);
   if (!win) return;
   win.document.open();
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Wolf</title><style>html,body{margin:0;height:100%;background:#0d0e10;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style></head><body><iframe src="${location.origin}/" allow="clipboard-read; clipboard-write; fullscreen; autoplay; microphone; camera; display-capture; picture-in-picture"></iframe></body></html>`);
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Wolf</title><style>html,body{margin:0;height:100%;background:#0d0e10;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style></head><body><iframe src="${location.origin}/?popped=1" allow="clipboard-read; clipboard-write; fullscreen; autoplay; microphone; camera; display-capture; picture-in-picture"></iframe></body></html>`);
   win.document.close();
 }
+
+import { POPPED } from './Popout.jsx';

@@ -595,3 +595,4 @@ kbd { min-width: 24px; height: 24px; padding: 0 7px; display: inline-grid; place
 .brand-pop:hover { background: var(--hover); color: var(--text); }
 .aside-art { width: 100%; max-width: 260px; height: auto; margin: 18px auto 0; opacity: .55; user-select: none; -webkit-user-drag: none; }
 .side-art { display: block; width: 110px; height: auto; margin: 18px auto 4px; opacity: .5; user-select: none; -webkit-user-drag: none; animation: wolf-rise 5s var(--ease) infinite alternate; }
+.is-popped [aria-label="Pop out"], .is-popped [aria-label="Pop out into its own window"], .is-popped [aria-label="Pop out the call"] { display: none !important; }
