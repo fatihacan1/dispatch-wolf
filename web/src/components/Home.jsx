@@ -152,6 +152,7 @@ function AddFriend() {
           <button className="btn primary" disabled={busy || !code.trim()}><UserPlus size={16} strokeWidth={2} />Send</button>
         </div>
       </form>
+      <img className="aside-art" src="/art/pair.webp" alt="" />
       <p className="fine">No account and no server: friends connect straight to each other, encrypted. Messages reach someone when both of you are online, or through another member of a group.</p>
     </aside>
   );

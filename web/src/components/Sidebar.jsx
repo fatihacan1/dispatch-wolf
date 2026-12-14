@@ -1,11 +1,12 @@
 import { Wordmark } from './ui.jsx';
 import React, { useMemo, useState } from 'react';
-import { Users, Plus, Mic, MicOff, Headphones, HeadphoneOff, Settings, PhoneOff, Search, Signal, MonitorUp, Video, Phone, Check } from 'lucide-react';
+import { Users, Plus, Mic, MicOff, Headphones, HeadphoneOff, Settings, PhoneOff, Search, Signal, MonitorUp, Video, Phone, Check, PictureInPicture2 } from 'lucide-react';
 import { callConv } from './Chat.jsx';
 import { useStore, openHome, openConv, convTitle, userById, getState, markRead } from '../lib/store.js';
 import { Avatar, GroupAvatar, IconButton, openMenu } from './ui.jsx';
 import { leave, toggleMute, toggleDeaf, pttName } from '../lib/rtc.js';
 import { useTick } from './hooks.js';
+import { popOut } from './Popout.jsx';
 import { duration, plain } from '../lib/format.jsx';
 
 export function Sidebar({ onNewGroup, onSettings }) {
@@ -21,7 +22,7 @@ export function Sidebar({ onNewGroup, onSettings }) {
   return (
     <aside className="sidebar">
       <div className="side-top">
-        <div className="brand"><Wordmark /></div>
+        <div className="brand"><Wordmark /><button className="brand-pop" onClick={popWolf} aria-label="Pop out into its own window" data-tip="Pop out"><PictureInPicture2 size={16} strokeWidth={1.75} /><span>Pop out</span></button></div>
         <label className="side-search">
           <Search size={15} strokeWidth={1.75} />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a chat" aria-label="Find a chat" />
@@ -33,6 +34,7 @@ export function Sidebar({ onNewGroup, onSettings }) {
         </button>
         <div className="side-head"><span>Chats</span><IconButton icon={Plus} size={16} label="New group" onClick={onNewGroup} /></div>
         {list.map(c => <ChatRow key={c.id} conv={c} current={view.conv === c.id} />)}
+        {!list.length && !q && <img className="side-art" src="/art/howl.webp" alt="" />}
         {!list.length && <p className="side-empty">{q ? 'No chat with that name.' : 'Chats you start show up here.'}</p>}
       </nav>
       <CallPanel />
@@ -120,3 +122,11 @@ function MeCard({ onSettings }) {
 }
 export const statusLabel = s => ({ online: 'Online', idle: 'Away', dnd: 'Do not disturb', invisible: 'Invisible' }[s] || 'Online');
 export { getState };
+
+// The pop-out button at the top: the open chat, or the call, or else all of Wolf in its own window.
+function popWolf() {
+  const s = getState();
+  if (s.view.kind === 'chat') return popOut(null, null, s.view.conv);
+  if (s.call) return popOut(null);
+  window.open(location.origin + '/', 'wolf-window', `popup,width=1100,height=720,left=${screenX + 60},top=${screenY + 60}`);
+}
