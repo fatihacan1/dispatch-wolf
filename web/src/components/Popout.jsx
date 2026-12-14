@@ -2,9 +2,9 @@
 // so it can stay on screen while you work in other apps or other Dispatch tabs.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MessageSquare, SendHorizontal, Signal, X } from 'lucide-react';
+import { MessageSquare, SendHorizontal, Signal, X, Phone, Video } from 'lucide-react';
 import { useStore, setState, getState, userById, toast, convById, convTitle, loadPage, markRead, wsSend, fail } from '../lib/store.js';
-import { stopScreen, pttName, mouseCode } from '../lib/rtc.js';
+import { stopScreen, pttName, mouseCode, join, toggleCamera } from '../lib/rtc.js';
 import { post, fileUrl } from '../lib/api.js';
 import { renderBody, clock, duration } from '../lib/format.jsx';
 import { buildTiles, focusedTile, Tile, Controls } from './CallStage.jsx';
@@ -29,9 +29,10 @@ function dress(win) {
   doc.title = 'Wolf';
 }
 
-export async function popOut(key, video) {
+// conv: pop out a conversation (its chat, and its call when there is one) even when I am not in a call.
+export async function popOut(key, video, conv = null) {
   const old = getState().popout?.win;
-  if (old && !old.closed) { setState({ popout: { win: old, key } }); old.focus(); return; }
+  if (old && !old.closed) { setState({ popout: { win: old, key, conv } }); old.focus(); return; }
   const w = 720, h = 480;
   // A real window first.
   try {
@@ -39,7 +40,7 @@ export async function popOut(key, video) {
     if (win && win.document) {
       win.document.open(); win.document.write('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>'); win.document.close();
       dress(win);
-      setState({ popout: { win, key } });
+      setState({ popout: { win, key, conv } });
       return;
     }
   } catch {}
@@ -47,7 +48,7 @@ export async function popOut(key, video) {
     try {
       const win = await window.documentPictureInPicture.requestWindow({ width: w, height: h });
       dress(win);
-      setState({ popout: { win, key } });
+      setState({ popout: { win, key, conv } });
       return;
     } catch {}
   }
@@ -79,7 +80,7 @@ export function PopoutHost() {
   useEffect(() => {
     if (!pop) return;
     const win = pop.win;
-    if (!inCall) { win.close(); setState({ popout: null }); return; }
+    if (!inCall && !pop.conv) { win.close(); setState({ popout: null }); return; }
     if (!root.current || root.current.win !== win) {
       const el = win.document.body.appendChild(win.document.createElement('div'));
       el.className = 'popwin-root';
@@ -96,7 +97,7 @@ export function PopoutHost() {
       poll = setInterval(() => { if (win.closed) gone(); }, 800);
       forwardKeys(win);
     }
-    root.current.r.render(<MiniCall key={pop.key || 'call'} focusKey={pop.key} />);
+    root.current.r.render(<MiniCall key={(pop.conv || '') + (pop.key || 'call')} focusKey={pop.key} convId={pop.conv} />);
   }, [pop, inCall]);
   useEffect(() => { if (!pop && root.current) { try { root.current.r.unmount(); } catch {} root.current = null; } }, [pop]);
   // The window cannot live without this page.
@@ -109,16 +110,16 @@ export function PopoutHost() {
 }
 
 // The call, in a window: everyone in it, their screens and cameras, the same controls as in the chat, and the chat itself.
-function MiniCall({ focusKey }) {
-  const call = useStore(s => s.call);
-  const conv = useStore(s => s.call?.conv);
-  const voice = useStore(s => s.voice[s.call?.conv] || {});
+function MiniCall({ focusKey, convId }) {
+  const conv = useStore(s => convId || s.call?.conv);
+  const call = useStore(s => s.call?.conv === conv ? s.call : null);
+  const voice = useStore(s => s.voice[conv] || {});
   const me = useStore(s => s.me.id);
-  const title = useStore(s => convTitle(convById(s.call?.conv)));
-  const unread = useStore(s => convById(s.call?.conv)?.channels.reduce((n, c) => n + c.unread, 0) || 0);
+  const title = useStore(s => convTitle(convById(conv)));
+  const unread = useStore(s => convById(conv)?.channels.reduce((n, c) => n + c.unread, 0) || 0);
   const pttKey = useStore(s => pttName(s.settings?.pttKey));
   const [focus, setFocus] = useState(focusKey || null);
-  const [chat, setChat] = useState(false);
+  const [chat, setChat] = useState(!!convId);
   const stage = useRef(null);
   const top = useRef(null);
   useTick(1000);
@@ -126,7 +127,8 @@ function MiniCall({ focusKey }) {
   const focused = focusedTile(tiles, focus);
   const cols = useColumns(stage, focused ? 0 : tiles.length);
   useEffect(() => { const doc = top.current?.ownerDocument; if (doc && title) doc.title = `${title} · Wolf`; }, [title]);
-  if (!call) return null;
+  if (!conv) return null;
+  if (!call) return <PopIdle conv={conv} title={title} voice={voice} top={top} />;
   const [quality, label] = callStatus(Object.values(call.peers).map(p => p.state).join(','));
   const pick = t => setFocus(focused?.key === t.key ? '' : t.stream ? t.key : focus);
   return (
@@ -151,6 +153,34 @@ function MiniCall({ focusKey }) {
         {chat && <PopChat conv={conv} onClose={() => setChat(false)} />}
       </div>
       <Controls call={call} inPopout />
+      <Toasts />
+    </div>
+  );
+}
+
+// A conversation popped out while I am not in its call: who is in the call, a way in, and the chat.
+function PopIdle({ conv, title, voice, top }) {
+  const here = Object.keys(voice);
+  const [busy, setBusy] = useState(false);
+  const go = async video => { setBusy(true); try { await join(conv); if (video) await toggleCamera(); } catch (e) { fail(e); } finally { setBusy(false); } };
+  return (
+    <div className="popwin is-idle" ref={top}>
+      <header className="popwin-head">
+        <span className="popwin-title">{title}</span>
+      </header>
+      <div className="popwin-main">
+        <div className="popwin-lobby">
+          {here.length
+            ? <div className="popwin-here">{here.map(id => <Avatar key={id} id={id} size={56} />)}</div>
+            : <img className="popwin-lobby-art" src="/art/asleep.webp" alt="" />}
+          <p className="popwin-lobby-text">{here.length ? `${here.map(id => userById(id).name).join(', ')} ${here.length === 1 ? 'is' : 'are'} in the call` : 'Quiet here. Nobody is in a call.'}</p>
+          <div className="popwin-lobby-btns">
+            <button className="btn primary" disabled={busy} onClick={() => go(false)}><Phone size={16} strokeWidth={2} />{here.length ? 'Join call' : 'Start a call'}</button>
+            <button className="btn" disabled={busy} onClick={() => go(true)}><Video size={16} strokeWidth={2} />With camera</button>
+          </div>
+        </div>
+        <PopChat conv={conv} />
+      </div>
       <Toasts />
     </div>
   );
@@ -196,7 +226,7 @@ function PopChat({ conv, onClose }) {
   const link = e => { const a = e.target.closest('a'); if (a && window.parent !== window) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); } };
   return (
     <aside className="popwin-chat">
-      <header><b>Chat</b><IconButton icon={X} size={15} label="Close chat" onClick={onClose} /></header>
+      <header><b>Chat</b>{onClose && <IconButton icon={X} size={15} label="Close chat" onClick={onClose} />}</header>
       <div className="popwin-msgs" ref={list} onClick={link}>
         {messages?.length === 0 && <p className="fine">No messages yet.</p>}
         {messages?.slice(-50).map(m => <PopMsg key={m.id} m={m} />)}

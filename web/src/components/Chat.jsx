@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Hash, Plus, Phone, Video, UserPlus, Users, PanelRight, Pencil, Trash2, LogOut, MoreHorizontal, Crown, UserMinus, MessageCircle } from 'lucide-react';
+import { Hash, Plus, Phone, Video, UserPlus, Users, PanelRight, Pencil, Trash2, LogOut, MoreHorizontal, Crown, UserMinus, MessageCircle, PictureInPicture2 } from 'lucide-react';
 import { useStore, convTitle, userById, loadPage, openConv, getState, fail, refresh, openDm, markRead } from '../lib/store.js';
 import { api, post } from '../lib/api.js';
 import { Avatar, GroupAvatar, IconButton, openMenu, confirmDialog, Modal } from './ui.jsx';
 import { Messages } from './Messages.jsx';
 import { Composer } from './Composer.jsx';
 import { CallStage } from './CallStage.jsx';
+import { popOut } from './Popout.jsx';
 import { join, toggleCamera, inCall, leaveElsewhere, PAGE } from '../lib/rtc.js';
 import { ago } from '../lib/format.jsx';
 import { statusLabel } from './Sidebar.jsx';
@@ -45,6 +46,7 @@ export function Chat({ convId, channelId }) {
           {!inCall(conv.id) && <IconButton icon={Phone} label="Start a voice call" onClick={() => startCall(false)} />}
           {!inCall(conv.id) && <IconButton icon={Video} label="Start a video call" onClick={() => startCall(true)} />}
           {conv.kind === 'group' && <IconButton icon={UserPlus} label="Add people" onClick={() => setAdding(true)} />}
+          <IconButton icon={PictureInPicture2} label="Pop out into its own window" onClick={() => popOut(null, null, conv.id)} />
           <IconButton icon={conv.kind === 'group' ? Users : PanelRight} label={panel ? 'Hide side panel' : 'Show side panel'} active={panel} onClick={togglePanel} />
           {conv.kind === 'group' && <IconButton icon={MoreHorizontal} label="Group options" onClick={e => groupMenu(e, conv)} />}
         </div>

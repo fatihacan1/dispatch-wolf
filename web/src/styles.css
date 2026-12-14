@@ -565,3 +565,16 @@ kbd { min-width: 24px; height: 24px; padding: 0 7px; display: inline-grid; place
   .popwin .controls-main .icon-btn, .popwin .controls .leave { width: 34px; height: 34px; }
   .popwin .controls .leave { padding: 0; gap: 0; font-size: 0; }
 }
+
+/* Pop-out of a conversation while not in its call: who is there, a way in, and the chat. */
+.popwin.is-idle .popwin-head { padding: 10px 12px 0; }
+.popwin.is-idle .popwin-title { font-size: 13.5px; color: var(--text); font-weight: 600; }
+.popwin-lobby { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; text-align: center; }
+.popwin-lobby-art { width: clamp(90px, 28vmin, 170px); height: auto; opacity: .8; user-select: none; -webkit-user-drag: none; }
+.popwin-here { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.popwin-lobby-text { margin: 0; color: var(--text-2); font-size: 13px; max-width: 280px; }
+.popwin-lobby-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.popwin.is-idle .popwin-chat { width: min(340px, 55%); }
+@media (max-width: 560px) { .popwin.is-idle .popwin-main { flex-direction: column; } .popwin.is-idle .popwin-lobby { flex: none; padding: 12px; } .popwin.is-idle .popwin-chat { position: static; width: auto; flex: 1; margin: 0 8px 8px; } .popwin-lobby-art { display: none; } }
+.popwin-lobby-btns .btn:not(.primary) { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.popwin-lobby-btns .btn:not(.primary):hover:not(:disabled) { background: var(--hover); }
