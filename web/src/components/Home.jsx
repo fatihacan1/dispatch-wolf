@@ -43,7 +43,7 @@ export function Home() {
                   <h2 className="list-label">{tab === 'online' ? 'Online' : 'All friends'} <span>{list.length}</span></h2>
                   {list.map(u => <FriendRow key={u.id} user={u} call={inCall(u.id)} />)}
                 </div>
-              : <Empty title={tab === 'online' ? 'Nobody is on right now' : 'No friends yet'}>{tab === 'online' ? 'Friends show up here while their Wolf is running.' : 'Send your friend code to someone, or paste theirs on the right.'}</Empty>}
+              : <Empty art={<img className="empty-art" src="/art/asleep.webp" alt="" />} title={tab === 'online' ? 'Nobody is on right now' : 'No friends yet'}>{tab === 'online' ? 'Friends show up here while their Wolf is running.' : 'Send your friend code to someone, or paste theirs on the right.'}</Empty>}
         </div>
         <AddFriend />
       </div>
