@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import createTestnet from 'hyperdht/testnet.js';
+import WebSocket from 'ws';
 import { Wolf, decodeCode, encodeCode, dmId } from '../server/wolf.js';
+import { createHttp } from '../server/http.js';
 
 let testnet; const nodes = []; const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wolf-test-'));
 const until = async (fn, ms = 15000, what = 'condition') => {
@@ -125,6 +127,78 @@ test('voice presence and call signals go to chat members only', async () => {
   A.signal(conv, C.id, { sdp: 'nope' }); // C is not in this DM
   A.setVoice(conv, null);
   await until(() => !B.voiceState()[conv], 5000, 'left');
+});
+
+test('a short drop between two nodes does not throw anyone out of the call', async () => {
+  const conv = dmId(A.id, B.id);
+  const events = [];
+  const note = v => events.push(v);
+  B.on('voice', note);
+  A.setVoice(conv, { mic: true });
+  await until(() => B.voiceState()[conv]?.[A.id], 5000, 'joined');
+  A.setVoice(conv, { mic: false });
+  await until(() => B.voiceState()[conv]?.[A.id]?.mic === false, 5000, 'muted');
+  assert.deepEqual(events.map(e => e.joined), [true, false], 'a mute is not a second join');
+  // The connection dies and comes back.
+  const before = B.peers.get(A.id);
+  before.socket.destroy();
+  await until(() => !B.online(A.id) || B.peers.get(A.id) !== before, 10000, 'drop noticed');
+  assert.ok(B.voiceState()[conv]?.[A.id], 'still listed while away');
+  await until(() => B.online(A.id) && A.online(B.id), 30000, 'reconnect');
+  assert.ok(B.voiceState()[conv]?.[A.id]);
+  assert.ok(!events.some(e => e.lost || e.left));
+  // Gone for longer than the grace: dropped, and marked as lost (not as having left).
+  B.voiceGrace = 100;
+  const port = A.dir;
+  await A.stop(); nodes.splice(nodes.indexOf(A), 1);
+  await until(() => !B.voiceState()[conv], 15000, 'dropped after grace');
+  assert.ok(events.some(e => e.lost === A.id));
+  B.voiceGrace = 30000; B.off('voice', note);
+  A = await node('ada', port);
+  await until(() => A.online(B.id) && B.online(A.id), 30000, 'ada back');
+});
+
+test('with several pages open only one holds the call', async () => {
+  const conv = dmId(A.id, B.id);
+  const http = await createHttp(A, { root: root, port: 0, leaveGrace: 200 });
+  const page = async id => {
+    const ws = new WebSocket(`ws://127.0.0.1:${http.port}/ws`);
+    const got = [];
+    ws.on('message', d => got.push(JSON.parse(d)));
+    await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
+    const say = m => ws.send(JSON.stringify(m));
+    return { ws, got, say, voice: (claim, state = { mic: true }) => say({ t: 'voice', conv, page: id, claim, state }) };
+  };
+  const mine = () => A.voiceState()[conv]?.[A.id];
+  const one = await page('one'), two = await page('two');
+  one.voice(true);
+  await until(() => mine(), 5000, 'joined');
+  // The other page cannot take or end it by accident.
+  two.voice(false, { mic: false });
+  await until(() => two.got.some(m => m.t === 'taken'), 5000, 'refused');
+  two.say({ t: 'voice', conv, page: 'two', state: null });
+  // Signals go to the holding page only.
+  B.signal(conv, A.id, { n: 1 });
+  await until(() => one.got.some(m => m.t === 'rtc'), 5000, 'signal');
+  assert.ok(!two.got.some(m => m.t === 'rtc'));
+  assert.equal(mine().mic, true);
+  // Leave asked from the other page is passed on to the holder.
+  two.say({ t: 'call.cmd', cmd: 'leave' });
+  await until(() => one.got.some(m => m.t === 'call.cmd' && m.cmd === 'leave'), 5000, 'leave passed on');
+  // Moving the call, then losing the holding page's socket and getting it back.
+  two.voice(true);
+  await until(() => one.got.some(m => m.t === 'taken'), 5000, 'moved');
+  two.ws.close();
+  await new Promise(r => setTimeout(r, 50));
+  const again = await page('two');
+  again.voice(false);
+  await new Promise(r => setTimeout(r, 400));
+  assert.ok(mine(), 'the page came back in time');
+  // The holding page is closed for good while another stays open.
+  again.ws.close();
+  await until(() => !mine(), 5000, 'left after grace');
+  one.ws.close();
+  await http.close();
 });
 
 test('removing a friend propagates', async () => {

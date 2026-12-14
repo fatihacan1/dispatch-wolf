@@ -6,7 +6,7 @@ import { Avatar, GroupAvatar, IconButton, openMenu, confirmDialog, Modal } from 
 import { Messages } from './Messages.jsx';
 import { Composer } from './Composer.jsx';
 import { CallStage } from './CallStage.jsx';
-import { join, toggleCamera, inCall } from '../lib/rtc.js';
+import { join, toggleCamera, inCall, leaveElsewhere, PAGE } from '../lib/rtc.js';
 import { ago } from '../lib/format.jsx';
 import { statusLabel } from './Sidebar.jsx';
 import { PeoplePicker } from './Dialogs.jsx';
@@ -51,7 +51,7 @@ export function Chat({ convId, channelId }) {
       </header>
       <div className="chat-body">
         <div className="chat-col">
-          <CallStage conv={conv} />
+          <CallArea conv={conv} />
           <Messages conv={conv.id} channel={channel.id} onReply={setReply} editing={editing} setEditing={setEditing}
             intro={<Intro conv={conv} channel={channel} title={title} />} />
           <Composer conv={conv.id} channel={channel.id} reply={reply} clearReply={() => setReply(null)} onEditLast={editLast} filesRef={filesRef}
@@ -139,6 +139,19 @@ function groupMenu(e, conv) {
     '-',
     { label: 'Leave group', icon: LogOut, danger: true, onClick: async () => { if (await confirmDialog({ title: `Leave ${convTitle(conv)}?`, text: conv.owner === me ? 'You made this group. It keeps going without you.' : 'You can come back if someone adds you again.', ok: 'Leave', danger: true })) post(`/api/groups/${conv.id}/leave`).then(refresh, fail); } },
   ]);
+}
+
+// I am in this call from another Wolf page (another Dispatch tab): say so instead of offering to join.
+function CallArea({ conv }) {
+  const elsewhere = useStore(s => !!s.voice[conv.id]?.[s.me.id] && s.call?.conv !== conv.id && !!s.callPage && s.callPage !== PAGE);
+  if (!elsewhere) return <CallStage conv={conv} />;
+  return (
+    <div className="call-invite">
+      <span><b>You are in this call</b> in another tab</span>
+      <button className="btn ghost" onClick={leaveElsewhere}>Leave</button>
+      <button className="btn primary" onClick={() => join(conv.id).catch(fail)}><Phone size={16} strokeWidth={2} />Move here</button>
+    </div>
+  );
 }
 
 export async function callConv(id, video) {

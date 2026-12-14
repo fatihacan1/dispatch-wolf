@@ -32,8 +32,10 @@ export function decodeCode(code) {
 export const dmId = (a, b) => 'd' + sha256([a, b].sort().join(':')).slice(0, 31);
 
 export class Wolf extends EventEmitter {
-  constructor({ dir, bootstrap, name } = {}) {
+  constructor({ dir, bootstrap, name, voiceGrace = 30000 } = {}) {
     super();
+    this.voiceGrace = voiceGrace;
+    this.lost = new Map();        // user id -> timer: connection gone, still shown in their call for a moment
     this.dir = dir;
     fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
     this.db = openStore(path.join(dir, 'wolf.db'));
@@ -61,6 +63,8 @@ export class Wolf extends EventEmitter {
   }
   async stop() {
     try { await this.swarm?.destroy(); } catch {}
+    for (const t of this.lost.values()) clearTimeout(t);
+    this.lost.clear();
     for (const f of this.incoming.values()) { try { fs.closeSync(f.fd); fs.rmSync(f.tmp, { force: true }); } catch {} }
     this.db.close();
   }
@@ -105,7 +109,7 @@ export class Wolf extends EventEmitter {
     this.db.run('UPDATE users SET relation=?, since=? WHERE id=?', rel, Date.now(), id);
     if (rel === 'friend' && before !== 'friend') this.ensureDm(id);
     this.peers.get(id)?.send({ t: 'rel', rel: wireRel(rel) });
-    if (rel === 'blocked') this.peers.get(id)?.socket.destroy();
+    if (rel === 'blocked') { this.peers.get(id)?.socket.destroy(); this.dropVoice(id); }
     this.refreshPeers();
     this.emit('change', { scope: 'friends' });
   }
@@ -155,7 +159,9 @@ export class Wolf extends EventEmitter {
       if (this.peers.get(id) !== peer) return;
       this.peers.delete(id);
       this.db.run('UPDATE users SET seen=? WHERE id=?', Date.now(), id);
-      for (const [conv, m] of this.voice) if (m.delete(id)) this.emit('voice', { conv });
+      // A short drop must not throw them out of the call: they stay listed unless they are not back in time.
+      clearTimeout(this.lost.get(id));
+      if ([...this.voice.values()].some(m => m.has(id))) this.lost.set(id, setTimeout(() => this.dropVoice(id), this.voiceGrace));
       for (const [hash, f] of this.incoming) if (f.from === id) this.abortIncoming(hash);
       this.emit('change', { scope: 'presence', user: id });
     });
@@ -173,7 +179,9 @@ export class Wolf extends EventEmitter {
       this.ensureUser(id, msg.profile);
       if (this.relation(id) === 'declined' && msg.rel === 'out') { /* stay quiet */ } else this.reconcile(id, msg.rel);
       this.sendSummary(peer);
-      for (const [conv, m] of this.voice) { const st = m.get(this.id); if (st && this.isMember(conv, id)) peer.send({ t: 'voice', conv, state: st }); }
+      // Tell them where I am and where I am not, so nothing stale survives a reconnect.
+      clearTimeout(this.lost.get(id)); this.lost.delete(id);
+      for (const conv of this.sharedConvs(id)) peer.send({ t: 'voice', conv, state: this.voice.get(conv)?.get(this.id) || null });
       this.emit('change', { scope: 'presence', user: id });
       return;
     }
@@ -423,9 +431,15 @@ export class Wolf extends EventEmitter {
   onVoice(from, msg) {
     if (!this.isMember(msg.conv, from)) return;
     const m = this.voice.get(msg.conv) || new Map();
+    const had = m.has(from);
+    if (!had && !msg.state) return;
     if (msg.state) m.set(from, cleanVoice(msg.state)); else m.delete(from);
     this.voice.set(msg.conv, m);
-    this.emit('voice', { conv: msg.conv, from, joined: !!msg.state });
+    this.emit('voice', { conv: msg.conv, from, joined: !had, left: !msg.state });
+  }
+  dropVoice(user) {
+    clearTimeout(this.lost.get(user)); this.lost.delete(user);
+    for (const [conv, m] of this.voice) if (m.delete(user)) this.emit('voice', { conv, lost: user });
   }
   signal(conv, to, data) { if (this.isMember(conv, to)) this.peers.get(to)?.send({ t: 'rtc', conv, data }); }
   voiceState() {

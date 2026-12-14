@@ -12,6 +12,11 @@ export const QUALITY = {
 };
 
 let call = null; // { conv, peers: Map, local: {mic, cam, screen}, ... }
+// Dispatch keeps one Wolf page loaded per project tab, all on the same node. Only one of them holds the
+// call (its media and connections); the node routes call signals to that one, by this id.
+export const PAGE = Math.random().toString(36).slice(2, 10);
+const rand = () => Math.random().toString(36).slice(2, 10);
+let watchdog = null;
 const volumes = JSON.parse(localStorage.getItem('wolf.volumes') || '{}');
 
 // ---------- public ----------
@@ -27,20 +32,29 @@ export async function join(conv) {
   catch (e) { call.mic = false; toast(`No microphone: ${e.message}. You joined listening only.`, 'error'); }
   if (!call || call.conv !== conv) { call?.local.mic?.getTracks().forEach(t => t.stop()); return; }
   if (call.local.mic) { applyMic(); watchLevel(getState().me.id, call.local.mic); for (const p of call.peers.values()) if (!p.senders.mic) attach(p, 'mic', call.local.mic); }
-  syncPtt();
-  sendState(); sounds.join(); sync(); publish();
+  // Taking the call (also from another page that held it). The node must know before push to talk is set up.
+  call.ready = true; sendState(true); syncPtt();
+  watchdog ||= setInterval(check, 2000);
+  sounds.join(); sync(); publish();
 }
 export function leave(silent) {
   if (!call) return;
+  const c = drop();
+  wsSend({ t: 'voice', conv: c.conv, page: PAGE, state: null });
+  wsSend({ t: 'ptt', key: null });
+  if (!silent) sounds.leave();
+}
+// Leave a call that another page is holding.
+export const leaveElsewhere = () => wsSend({ t: 'call.cmd', cmd: 'leave' });
+// Close this page's side of the call without telling anyone.
+function drop() {
   const c = call; call = null; queues.clear();
   for (const p of c.peers.values()) closePeer(p);
   for (const s of Object.values(c.local)) s?.getTracks().forEach(t => t.stop());
   for (const m of meters.values()) m.src.disconnect(); meters.clear();
-  wsSend({ t: 'voice', conv: c.conv, state: null });
-  wsSend({ t: 'ptt', key: null });
-  if (!silent) sounds.leave();
   setState({ call: null });
   ringSound();
+  return c;
 }
 export function toggleMute() {
   if (!call) return;
@@ -139,8 +153,10 @@ window.addEventListener('blur', () => { if (!getState().pttGlobal) setTalk(false
 function micConstraints(s) {
   return { deviceId: s.mic ? { ideal: s.mic } : undefined, echoCancellation: s.echo !== false, noiseSuppression: s.noise !== false, autoGainControl: s.agc !== false, channelCount: 1 };
 }
-function sendState() { if (call) wsSend({ t: 'voice', conv: call.conv, state: { mic: call.mic, deaf: call.deaf, cam: !!call.local.cam, screen: !!call.local.screen, since: call.since } }); }
-function signal(to, data) { if (call) wsSend({ t: 'rtc', conv: call.conv, to, data }); }
+// claim: this page takes the call over. Without it the node only accepts the state if no other page has the call.
+function sendState(claim) { if (call?.ready) wsSend({ t: 'voice', conv: call.conv, page: PAGE, claim: !!claim, state: { mic: call.mic, deaf: call.deaf, cam: !!call.local.cam, screen: !!call.local.screen, since: call.since } }); }
+// Every signal names the connection it comes from and the one it is meant for, so leftovers of a replaced one are dropped.
+function signal(p, data) { if (call?.peers.get(p.id) === p) wsSend({ t: 'rtc', conv: call.conv, to: p.id, data: { ...data, cid: p.cid, for: p.rcid || undefined } }); }
 function kinds() { const k = {}; for (const [kind, s] of Object.entries(call.local)) if (s) k[s.id] = kind; return k; }
 
 // Everyone else in this chat's call gets a connection; people who left lose theirs.
@@ -148,36 +164,38 @@ function sync() {
   if (!call) return;
   const me = getState().me.id;
   const here = Object.keys(getState().voice[call.conv] || {}).filter(u => u !== me);
-  for (const id of here) if (!call.peers.has(id)) makePeer(id);
-  for (const [id, p] of call.peers) if (!here.includes(id)) { closePeer(p); call.peers.delete(id); }
-  publish();
+  let changed = false;
+  for (const id of here) if (!call.peers.has(id)) { makePeer(id); changed = true; }
+  for (const [id, p] of call.peers) {
+    if (here.includes(id)) { p.orphan = false; continue; }
+    // Only the link between the nodes is gone while the sound still comes through: keep talking.
+    if (p.orphan && p.pc.connectionState === 'connected') continue;
+    closePeer(p); call.peers.delete(id); changed = true;
+  }
+  if (changed) publish();
 }
 
-function makePeer(id, retries = 0) {
+function makePeer(id, { tries = 0, rcid = null } = {}) {
   const s = getState().settings;
   const pc = new RTCPeerConnection({ iceServers: [...ICE_DEFAULT, ...(s.ice || [])] });
-  const p = { id, pc, polite: getState().me.id > id, makingOffer: false, ignoreOffer: false, kinds: {}, streams: {}, senders: {}, audio: new Map(), state: 'connecting' };
+  const p = { id, pc, cid: rand(), rcid, tries, downSince: Date.now(), nudged: 0, wasUp: false, polite: getState().me.id > id, makingOffer: false, ignoreOffer: false, kinds: {}, streams: {}, senders: {}, audio: new Map(), state: 'connecting' };
   call.peers.set(id, p);
+  // Only one side makes the first offer. When both do, the one that takes its own back gathers no ICE
+  // candidates in Chromium and the call sits on "connecting". Later changes may come from either side.
   pc.onnegotiationneeded = async () => {
-    try { p.makingOffer = true; await pc.setLocalDescription(); signal(id, { desc: pc.localDescription }); }
+    if (p.polite && !pc.remoteDescription) return;
+    try { p.makingOffer = true; await pc.setLocalDescription(); signal(p, { desc: pc.localDescription, kinds: kinds() }); }
     catch {} finally { p.makingOffer = false; }
   };
-  pc.onicecandidate = e => e.candidate && signal(id, { cand: e.candidate });
+  pc.onicecandidate = e => e.candidate && signal(p, { cand: e.candidate });
   pc.onconnectionstatechange = () => {
     p.state = pc.connectionState;
-    if (pc.connectionState === 'failed') pc.restartIce();
+    if (p.state === 'connected') { p.wasUp = true; p.tries = 0; p.downSince = 0; }
+    else p.downSince ||= Date.now();
+    // One side restarts at once; the other only if that does not help (the watchdog), so they do not collide.
+    if (p.state === 'failed' && !p.polite) pc.restartIce();
     publish();
   };
-  // Not through after 10 s (one side sometimes never gathers a path): the impolite side rebuilds the
-  // connection at both ends, up to three times; after that the paths of the last one keep being retried.
-  setTimeout(() => {
-    if (!call || call.peers.get(id) !== p || pc.connectionState === 'connected') return;
-    if (retries >= 3) { pc.restartIce(); return; }
-    if (p.polite) return;
-    closePeer(p); call.peers.delete(id);
-    signal(id, { reset: true });
-    makePeer(id, retries + 1); publish();
-  }, 10000);
   pc.ontrack = e => {
     const stream = e.streams[0]; if (!stream) return;
     const kind = p.kinds[stream.id] || (e.track.kind === 'audio' ? 'mic' : 'cam');
@@ -192,8 +210,10 @@ function makePeer(id, retries = 0) {
     stream.onremovetrack = gone;
     publish();
   };
-  signal(id, { kinds: kinds() });
+  signal(p, { kinds: kinds() });
   for (const [kind, stream] of Object.entries(call.local)) if (stream) attach(p, kind, stream);
+  // The offering side asks to hear them even when it has no microphone itself.
+  if (!p.polite && !call.local.mic) pc.addTransceiver('audio', { direction: 'recvonly' });
   return p;
 }
 function attach(p, kind, stream) {
@@ -211,7 +231,7 @@ async function tuneScreen(p) {
   }
 }
 function addLocal(kind, stream) {
-  for (const p of call.peers.values()) { signal(p.id, { kinds: kinds() }); attach(p, kind, stream); }
+  for (const p of call.peers.values()) { signal(p, { kinds: kinds() }); attach(p, kind, stream); }
   sendState(); publish();
 }
 function stopLocal(kind, keepState) {
@@ -220,6 +240,33 @@ function stopLocal(kind, keepState) {
   for (const p of call.peers.values()) { for (const s of p.senders[kind] || []) { try { p.pc.removeTrack(s); } catch {} } delete p.senders[kind]; }
   call.local[kind] = null;
   if (!keepState) { sendState(); publish(); }
+}
+// Start over with one person; they see the new connection id and start over too.
+function replace(p, tries) { closePeer(p); call.peers.delete(p.id); makePeer(p.id, { tries }); publish(); }
+
+// Runs through the call: connections that did not come through or dropped (sleep, network change, a lost
+// signal) are repeated, restarted or rebuilt until they are back.
+function check() {
+  if (!call) { clearInterval(watchdog); watchdog = null; return; }
+  if (!call.ready) return;
+  sync();
+  const now = Date.now();
+  for (const p of [...call.peers.values()]) {
+    for (const a of p.audio.values()) if (a.paused && a.srcObject) a.play().catch(() => {});
+    const state = p.pc.connectionState;
+    if (state === 'connected') continue;
+    const down = now - (p.downSince ||= now);
+    // The impolite side rebuilds first; the other one only if that did not happen.
+    if (down > (p.wasUp ? 10000 : 12000) + (p.polite ? 6000 : 0) && (p.tries < 3 || down > 60000)) { replace(p, p.tries + 1); continue; }
+    if (now - p.nudged < 5000) continue;
+    if (p.pc.signalingState === 'have-local-offer') { if (down > 4000) { p.nudged = now; signal(p, { desc: p.pc.localDescription, kinds: kinds() }); } }
+    else if (state === 'failed' || (state === 'disconnected' && down > (p.polite ? 9000 : 4000))) { p.nudged = now; p.pc.restartIce(); }
+  }
+  if (audioCtx?.state === 'suspended') audioCtx.resume();
+  // The microphone itself can end (device unplugged, sleep): open it again.
+  if (call.local.mic?.getAudioTracks()[0]?.readyState === 'ended' && !call.reopening) {
+    const c = call; c.reopening = true; restartMic().catch(() => {}).finally(() => { c.reopening = false; });
+  }
 }
 function closePeer(p) {
   try { p.pc.close(); } catch {}
@@ -245,17 +292,25 @@ function onSignal(m) {
 }
 async function handleSignal({ conv, from, data }) {
   if (!call || call.conv !== conv) return;
-  // The other side gave up on a connection that never came through: start over with a fresh one.
-  if (data.reset) { const old = call.peers.get(from); if (old) { closePeer(old); call.peers.delete(from); } makePeer(from); publish(); return; }
-  const p = call.peers.get(from) || makePeer(from);
+  let p = call.peers.get(from);
+  // A friend who has not updated yet asks for a fresh connection this way.
+  if (data.reset && p) { closePeer(p); call.peers.delete(from); p = null; }
+  // Meant for a connection I have replaced since.
+  if (data.for && data.for !== p?.cid) return;
+  // They started over (their page, their network, a rebuild): a connection that already talked to the old one cannot go on.
+  if (p && data.cid && p.rcid && data.cid !== p.rcid && p.pc.remoteDescription) { closePeer(p); call.peers.delete(from); p = null; publish(); }
+  if (!p) p = makePeer(from, { rcid: data.cid });
+  else if (data.cid) p.rcid = data.cid;
   try {
     if (data.kinds) { p.kinds = { ...p.kinds, ...data.kinds }; for (const [sid, kind] of Object.entries(data.kinds)) for (const [k, st] of Object.entries(p.streams)) if (st.id === sid && k !== kind) { p.streams[kind] = st; delete p.streams[k]; } publish(); }
     if (data.desc) {
+      // A repeated answer that already arrived.
+      if (data.desc.type === 'answer' && p.pc.signalingState !== 'have-local-offer') return;
       const collision = data.desc.type === 'offer' && (p.makingOffer || p.pc.signalingState !== 'stable');
       p.ignoreOffer = !p.polite && collision;
       if (p.ignoreOffer) return;
       await p.pc.setRemoteDescription(data.desc);
-      if (data.desc.type === 'offer') { await p.pc.setLocalDescription(); signal(from, { desc: p.pc.localDescription }); }
+      if (data.desc.type === 'offer') { await p.pc.setLocalDescription(); signal(p, { desc: p.pc.localDescription, kinds: kinds() }); }
     } else if (data.cand) {
       try { await p.pc.addIceCandidate(data.cand); } catch (e) { if (!p.ignoreOffer) throw e; }
     }
@@ -324,10 +379,19 @@ export function stopRinging(conv) {
 onSocket(m => {
   if (m.t === 'rtc') onSignal(m);
   if (m.t === 'ptt') return setTalk(m.down);
-  if (m.t === 'open') return syncPtt();
+  // The node is back (restart, sleep): say again that I am in the call, and hold on to connections that still work.
+  if (m.t === 'open') { for (const p of call?.peers.values() || []) p.orphan = true; sendState(); return syncPtt(); }
+  // Another page took the call over, or asks this one to end it.
+  if (m.t === 'taken') { if (call) drop(); return; }
+  if (m.t === 'call.cmd' && m.cmd === 'leave') return leave();
   if (m.t !== 'voice') return;
   const me = getState().me?.id;
-  if (call && m.conv === call.conv && m.from && m.from !== me) (m.joined ? sounds.join : sounds.leave)();
+  if (call && m.conv === call.conv) {
+    if (m.from && m.from !== me && (m.joined || m.left)) (m.joined ? sounds.join : sounds.leave)();
+    const lost = m.lost && call.peers.get(m.lost); if (lost) lost.orphan = true;
+    // The node no longer lists me although this page is in the call: put me back.
+    if (!m.voice[call.conv]?.[me] && (!m.holder || m.holder === PAGE)) sendState();
+  }
   if (call) sync();
   // Someone started a call in a chat I am in, and I am not in it: ring.
   const conv = convById(m.conv);

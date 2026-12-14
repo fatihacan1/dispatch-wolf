@@ -6,6 +6,7 @@ import { sounds } from './sounds.js';
 let state = {
   ready: false, error: null,
   me: null, users: [], convs: [], voice: {}, settings: {},
+  callPage: null,   // id of the Wolf page that holds my call
   view: { kind: 'home', tab: 'online' },
   pages: {},        // channel -> { messages: [], replies: {}, more, loaded }
   typing: {},       // channel -> { user: until }
@@ -136,7 +137,7 @@ export function connect() {
     else if (m.t === 'typing') {
       setState(s => ({ typing: { ...s.typing, [m.channel]: { ...s.typing[m.channel], [m.user]: Date.now() + 6000 } } }));
       setTimeout(() => setState(s => ({ typing: { ...s.typing } })), 6100);
-    } else if (m.t === 'voice') setState({ voice: m.voice });
+    } else if (m.t === 'voice') setState({ voice: m.voice, callPage: m.holder });
     for (const fn of handlers) fn(m);
   };
 }

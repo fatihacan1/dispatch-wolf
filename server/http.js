@@ -20,7 +20,7 @@ GET  /api/files/<hash>                  a file (fetched from online friends if i
 POST /api/friends {code}                send a friend request with a friend code (wolf-...)
 `;
 
-export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = () => {} }) {
+export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = () => {}, leaveGrace = 8000 }) {
   const origin = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
   const okOrigin = o => !o || o === origin || o === `http://localhost:${port}` || o === 'null';
   const tmpDir = path.join(wolf.dir, 'tmp');
@@ -54,10 +54,30 @@ export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = 
     pttGlobal: ptt.available,
     build: (() => { try { return Math.round(fs.statSync(path.join(root, 'index.html')).mtimeMs); } catch { return 0; } })(),
     peers: wolf.peers.size,
+    callPage: holder?.page || null,
   });
 
   // ---------- live updates to the page ----------
   const clients = new Set();
+  // Several pages can be open (Dispatch loads one per project tab). Exactly one of them holds my call:
+  // { page, ws, conv }. Only it gets call signals and sets push to talk.
+  let holder = null, leaveTimer = null;
+  const tell = (ws, msg) => { if (ws?.readyState === 1) ws.send(JSON.stringify(msg)); };
+  function release() {
+    const h = holder; if (!h) return;
+    holder = null; clearTimeout(leaveTimer); ptt.watch(null);
+    wolf.setVoice(h.conv, null);
+  }
+  function onVoiceFromPage(ws, m) {
+    const page = m.page || ws;
+    const mine = !holder || holder.page === page;
+    if (!m.state) { if (mine) { if (holder?.conv === m.conv) release(); else wolf.setVoice(m.conv, null); } return; }
+    if (!mine && !m.claim) return tell(ws, { t: 'taken' });
+    if (!wolf.isMember(m.conv, wolf.id)) return;
+    if (!mine) { tell(holder.ws, { t: 'taken' }); ptt.watch(null); }
+    holder = { page, ws, conv: m.conv }; clearTimeout(leaveTimer);
+    wolf.setVoice(m.conv, m.state);
+  }
   const push = msg => { const s = JSON.stringify(msg); for (const ws of clients) if (ws.readyState === 1) ws.send(s); };
   const ptt = createPtt(down => push({ t: 'ptt', down }));
   let changeTimer = null; const scopes = new Set();
@@ -71,8 +91,8 @@ export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = 
     if (ev.type !== 'react') wolf.emit('change', { scope: 'convs' });
   });
   wolf.on('typing', t => push({ t: 'typing', ...t }));
-  wolf.on('voice', v => push({ t: 'voice', voice: wolf.voiceState(), ...v }));
-  wolf.on('rtc', r => push({ t: 'rtc', ...r }));
+  wolf.on('voice', v => push({ t: 'voice', voice: wolf.voiceState(), holder: holder?.page || null, ...v }));
+  wolf.on('rtc', r => tell(holder?.ws, { t: 'rtc', ...r }));
   wolf.on('file', f => push({ t: 'file', ...f }));
   wolf.on('log', l => log(l));
 
@@ -210,27 +230,25 @@ export function createHttp(wolf, { root, port = 3260, host = '127.0.0.1', log = 
     if (new URL(req.url, origin).pathname !== '/ws' || !okOrigin(req.headers.origin)) return socket.destroy();
     wss.handleUpgrade(req, socket, head, ws => {
       clients.add(ws);
-      ws.on('close', () => { clients.delete(ws); if (!clients.size) ptt.watch(null); });
+      ws.on('close', () => {
+        clients.delete(ws);
+        // The page holding the call is gone (closed, crashed): leave after a grace period unless it comes back.
+        if (holder?.ws === ws) { holder.ws = null; ptt.watch(null); clearTimeout(leaveTimer); leaveTimer = setTimeout(release, leaveGrace); }
+      });
       ws.on('message', raw => {
         let m; try { m = JSON.parse(raw); } catch { return; }
-        if (m.t === 'voice') wolf.setVoice(m.conv, m.state);
-        else if (m.t === 'rtc') wolf.signal(m.conv, m.to, m.data);
+        if (m.t === 'voice') onVoiceFromPage(ws, m);
+        else if (m.t === 'rtc') { if (holder?.ws === ws) wolf.signal(m.conv, m.to, m.data); }
         else if (m.t === 'typing') wolf.typing(m.conv, m.channel);
-        else if (m.t === 'ptt') ptt.watch(typeof m.key === 'string' ? m.key : null);
+        else if (m.t === 'ptt') { if (holder?.ws === ws) ptt.watch(typeof m.key === 'string' ? m.key : null); }
+        else if (m.t === 'call.cmd' && m.cmd === 'leave') { if (holder?.ws) tell(holder.ws, { t: 'call.cmd', cmd: 'leave' }); else release(); }
       });
       ws.send(JSON.stringify({ t: 'hello', id: wolf.id }));
     });
   });
-  // When the page closes during a call, leave the call after a grace period (a reload rejoins).
-  let leaveTimer = null;
-  setInterval(() => {
-    if (clients.size) { clearTimeout(leaveTimer); leaveTimer = null; return; }
-    if (!leaveTimer) leaveTimer = setTimeout(() => { for (const [conv, m] of wolf.voice) if (m.has(wolf.id)) wolf.setVoice(conv, null); leaveTimer = null; }, 8000);
-  }, 2000).unref();
-
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, host, () => resolve({ server, port: server.address().port, close: () => new Promise(r => { ptt.stop(); for (const ws of clients) ws.terminate(); server.close(r); }) }));
+    server.listen(port, host, () => resolve({ server, port: server.address().port, close: () => new Promise(r => { clearTimeout(leaveTimer); holder = null; ptt.stop(); for (const ws of clients) ws.terminate(); server.close(r); }) }));
   });
 }
 

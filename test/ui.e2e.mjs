@@ -8,7 +8,7 @@ const A_URL = process.env.A_URL || 'http://127.0.0.1:3271', B_URL = process.env.
 const shots = process.argv[2] || 'test-results';
 fs.mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--auto-select-desktop-capture-source=Entire screen', '--autoplay-policy=no-user-gesture-required'] });
-const mk = async url => { const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['microphone', 'camera', 'clipboard-read', 'clipboard-write'] }); const p = await ctx.newPage(); p.on('pageerror', e => console.log('PAGE ERROR', url, e.message)); p.on('console', m => m.text().startsWith('rtc') && console.log('CONSOLE', url.slice(-4), m.text())); await p.goto(url); return p; };
+const mk = async url => { const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['microphone', 'camera', 'clipboard-read', 'clipboard-write'] }); const p = await ctx.newPage(); p.on('pageerror', e => console.log('PAGE ERROR', url, e.message)); p.on('console', m => m.text().startsWith('rtc') && console.log('CONSOLE', url.slice(-4), m.text())); await p.addInitScript(() => { window.__pcs = []; const PC = window.RTCPeerConnection; window.RTCPeerConnection = class extends PC { constructor(c) { super(c); window.__pcs.push(this); } }; }); await p.goto(url); return p; };
 const A = await mk(A_URL), B = await mk(B_URL);
 const shot = (p, name) => p.screenshot({ path: path.join(shots, name + '.png') });
 const step = async (name, fn) => { const t = Date.now(); try { await fn(); console.log('ok  ', name, `${Date.now() - t}ms`); } catch (e) { console.log('FAIL', name, e.message.split('\n')[0]); await shot(A, 'fail-a-' + name.replace(/\W+/g, '-')); await shot(B, 'fail-b-' + name.replace(/\W+/g, '-')); throw e; } };
@@ -100,7 +100,7 @@ await step('group with a second channel', async () => {
   await A.keyboard.press('Enter');
   await B.locator('.side-row.chat', { hasText: 'Den night' }).click({ timeout: 20000 });
   await B.locator('.channel', { hasText: 'plans' }).click();
-  await B.getByText('saturday 21:00?').waitFor({ timeout: 10000 });
+  await B.getByText('saturday 21:00?', { exact: true }).waitFor({ timeout: 10000 });
   await shot(B, '06-group-channel');
 });
 
@@ -148,6 +148,36 @@ await step('leave call', async () => {
   await B.locator('.stage-alone').waitFor({ timeout: 15000 });
   await B.getByRole('button', { name: 'Leave' }).first().click();
   await B.locator('.stage').waitFor({ state: 'detached' });
+});
+
+await step('a second tab of the same person, and a broken connection', async () => {
+  await A.locator('.side-row.chat', { hasText: 'Bora' }).click();
+  await A.getByRole('button', { name: 'Start a voice call' }).click();
+  await B.getByRole('button', { name: 'Accept' }).click();
+  await A.locator('.call-state.is-good').waitFor({ timeout: 30000 });
+  await B.locator('.call-state.is-good').waitFor({ timeout: 30000 });
+  // The connection dies under the call: it is rebuilt at both ends without anyone doing anything.
+  const made = await B.evaluate(() => window.__pcs.length);
+  await A.evaluate(() => window.__pcs.at(-1).close());
+  await B.waitForFunction(n => window.__pcs.length > n && window.__pcs.at(-1).connectionState === 'connected', made, { timeout: 60000 });
+  await A.waitForFunction(() => window.__pcs.at(-1).connectionState === 'connected', null, { timeout: 30000 });
+  await B.locator('.call-state.is-good').waitFor({ timeout: 10000 });
+  // Another tab does not offer to join a call I am in; it can take it over.
+  const A2 = await A.context().newPage();
+  await A2.goto(A_URL);
+  await A2.locator('.side-row.chat', { hasText: 'Bora' }).click();
+  await A2.getByText('in another tab').waitFor({ timeout: 10000 });
+  await shot(A2, '10b-other-tab');
+  await A2.getByRole('button', { name: 'Move here' }).click();
+  await A2.locator('.call-state.is-good').waitFor({ timeout: 30000 });
+  await A.getByText('in another tab').waitFor({ timeout: 10000 });
+  await B.locator('.call-state.is-good').waitFor({ timeout: 30000 });
+  // Leaving from the tab that does not hold it works too.
+  await A.locator('.call-invite').getByRole('button', { name: 'Leave' }).click();
+  await A2.locator('.stage').waitFor({ state: 'detached', timeout: 10000 });
+  await B.locator('.stage-alone').waitFor({ timeout: 10000 });
+  await B.getByRole('button', { name: 'Leave' }).first().click();
+  await A2.close();
 });
 
 await step('settings open', async () => {
