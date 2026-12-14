@@ -588,3 +588,5 @@ kbd { min-width: 24px; height: 24px; padding: 0 7px; display: inline-grid; place
 @keyframes wolf-breathe { 50% { transform: scale(1.025, 1.04); } }
 @keyframes wolf-rise { to { transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) { .empty-art, .welcome-art { animation: none; } }
+.update-bar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; border-radius: 999px; background: var(--overlay); box-shadow: 0 0 0 1px var(--line-strong), 0 12px 30px rgba(0, 0, 0, .5); font-size: 13px; animation: rise .25s var(--ease-out); }
+.update-bar .btn { height: 30px; padding: 0 14px; font-size: 12.5px; }

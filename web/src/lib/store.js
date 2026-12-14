@@ -69,7 +69,8 @@ export const fail = e => toast(e.message || String(e), 'error');
 let pageBuild = null, reloading = false;
 function reloadWhenFree() {
   if (reloading) return; reloading = true;
-  const go = () => { if (state.call) return setTimeout(go, 3000); location.reload(); };
+  // Never during a call; a bar says a new version is waiting, and one click reloads now.
+  const go = () => { if (state.call) { if (!state.updateReady) setState({ updateReady: true }); return setTimeout(go, 3000); } location.reload(); };
   go();
 }
 export async function refresh() {

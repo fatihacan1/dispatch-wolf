@@ -14,6 +14,7 @@ export default function App() {
   const ready = useStore(s => s.ready);
   const error = useStore(s => s.error);
   const view = useStore(s => s.view);
+  const updateReady = useStore(s => s.updateReady);
   const welcomed = useStore(s => s.welcomed || localStorage.getItem('wolf.welcomed') === '1' || (s.me && s.me.name !== 'Someone'));
   const [dialog, setDialog] = useState(null);
   useEffect(() => { connect(); startRail(); }, []);
@@ -35,6 +36,7 @@ export default function App() {
       <ChannelNameHost />
       <MenuHost />
       <Toasts />
+      {updateReady && <div className="update-bar" role="status"><span>A new Wolf is ready. It loads when the call ends.</span><button className="btn primary" onClick={() => location.reload()}>Reload now</button></div>}
     </div>
   );
 }
