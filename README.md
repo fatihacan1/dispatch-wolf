@@ -1,6 +1,10 @@
-# Wolf
+<p align="center"><img src="web/public/icon-192.png" width="112" height="112" alt="Wolf"></p>
 
-Chat, calls and screen share with your friends, straight between your computers. A Dispatch tool.
+<h1 align="center">Wolf</h1>
+
+<p align="center"><b>Chat, calls and screen share with your friends, straight between your computers.</b></p>
+
+<p align="center">A tool of <a href="https://github.com/fatihacan1/dispatch-app">Dispatch</a> · Node + React · peer to peer, no server · local page on port 3260</p>
 
 No server and no accounts. Each person runs Wolf on their own machine. Friends find each other on the public
 [Hyperswarm](https://github.com/holepunchto/hyperswarm) DHT by public key; the DHT punches through home routers,
@@ -45,7 +49,7 @@ npm run wolf          # builds the page the first time, then http://127.0.0.1:32
 
 A second person on the same machine (for testing): `WOLF_DATA=data-2 WOLF_PORT=3261 npm run wolf`.
 
-As a Dispatch tool (`~/.dispatch/custom-tools.json`):
+In Dispatch, install it from Tools > Market with one click. By hand, as a Dispatch tool (`~/.dispatch/custom-tools.json`):
 
 ```json
 { "id": "wolf", "name": "Wolf", "command": "npm run wolf", "cwd": "<this folder>", "page": "http://127.0.0.1:3260", "keepAlive": true, "autostart": true, "agents": true }
