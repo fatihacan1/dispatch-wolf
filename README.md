@@ -61,3 +61,7 @@ In Dispatch, install it from Tools > Market with one click. By hand, as a Dispat
   someone who is not your friend, catching up after being offline, file transfer, call signalling, unfriending.
 - `npm run test:e2e`: two real users in Chromium over the public DHT: friend request, DM, reaction, reply with a picture,
   typing, edit, group with a second channel, ringing, voice, camera, screen share, rail status inside a frame, pop-out.
+
+## License
+
+MIT. Use it, change it, ship it, sell it. See [LICENSE](LICENSE).
